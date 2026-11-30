@@ -1,0 +1,32 @@
+name: asterisk-ai-voice-agent
+
+services:
+  conviflow:
+    profiles:
+      - conviflow
+    build:
+      context: .
+      dockerfile: Dockerfile.conviflow
+    image: conviflow:0.1.0
+    container_name: conviflow
+    restart: unless-stopped
+    # VoiceStudio and FreeSWITCH ESL are bound to host loopback on the target
+    # Linux host. Do not expose the media listener through a published port.
+    network_mode: host
+    # Pass only Convi-Flow's required secrets, not the shared upstream env file.
+    environment:
+      FREESWITCH_ESL_PASSWORD: "${FREESWITCH_ESL_PASSWORD:?set FREESWITCH_ESL_PASSWORD}"
+      VOICESTUDIO_API_KEY: "${VOICESTUDIO_API_KEY:?set VOICESTUDIO_API_KEY}"
+      CONVIFLOW_LLM_API_KEY: "${CONVIFLOW_LLM_API_KEY:?set CONVIFLOW_LLM_API_KEY}"
+      CONVIFLOW_MEDIA_USER: "${CONVIFLOW_MEDIA_USER:-}"
+      CONVIFLOW_MEDIA_PASSWORD: "${CONVIFLOW_MEDIA_PASSWORD:-}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - --config
+      - /app/config/convi-flow.yaml

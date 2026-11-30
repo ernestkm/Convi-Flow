@@ -1,0 +1,139 @@
+"""Service startup and connection-isolation tests."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import unittest
+from unittest.mock import patch
+
+from conviflow.app import ConviFlowService
+from conviflow.config import FreeSWITCHConfig, ServiceConfig, Settings
+from conviflow.errors import ConfigError
+
+
+class FakeServer:
+    def __init__(self, connections: list[object] | None = None) -> None:
+        self.connections = list(connections or [])
+        self.bound = False
+        self.closed = False
+        self.service: ConviFlowService | None = None
+
+    def bind(self) -> None:
+        self.bound = True
+
+    def accept(self, timeout: float) -> object:
+        if self.connections:
+            return self.connections.pop(0)
+        if self.service is not None:
+            self.service.request_stop()
+        raise socket.timeout
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class ResetConnection:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def handshake(self, _path: object, _user: object, _password: object) -> None:
+        raise ConnectionResetError("peer reset")
+
+    def close(self, _reason: str = "normal") -> None:
+        self.closed = True
+
+
+class IdleServer(FakeServer):
+    def accept(self, timeout: float) -> object:
+        if self.connections:
+            return self.connections.pop(0)
+        raise socket.timeout
+
+
+class IdleConnection:
+    def __init__(self) -> None:
+        self.closed = False
+        self.closed_event = threading.Event()
+
+    def handshake(self, _path: object, _user: object, _password: object) -> None:
+        return None
+
+    def close(self, _reason: str = "normal") -> None:
+        self.closed = True
+        self.closed_event.set()
+
+
+class FakeCall:
+    def __init__(self, connection: IdleConnection) -> None:
+        self.connection = connection
+        self.started = threading.Event()
+
+    def serve(self, _media: object) -> None:
+        self.started.set()
+        self.connection.closed_event.wait()
+
+
+class ConviFlowServiceTests(unittest.TestCase):
+    def test_service_refuses_to_bind_while_audio_fork_is_disabled(self) -> None:
+        service = ConviFlowService(Settings())
+        server = FakeServer()
+        server.service = service
+        service.server = server  # type: ignore[assignment]
+        with self.assertRaisesRegex(ConfigError, "audio_fork_available"):
+            service.run()
+        self.assertFalse(server.bound)
+
+    def test_two_connections_are_handled_concurrently(self) -> None:
+        settings = Settings(
+            service=ServiceConfig(max_sessions=2),
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+        )
+        service = ConviFlowService(settings)
+        connections = [object(), object()]
+        server = FakeServer(connections)
+        server.service = service
+        service.server = server  # type: ignore[assignment]
+        barrier = threading.Barrier(2)
+        handled: list[object] = []
+        errors: list[Exception] = []
+
+        def handle(connection: object) -> None:
+            handled.append(connection)
+            try:
+                barrier.wait(timeout=2.0)
+            except Exception as exc:
+                errors.append(exc)
+                raise
+
+        service._handle_connection = handle  # type: ignore[method-assign]
+        service.run()
+        self.assertEqual(len(handled), 2)
+        self.assertEqual(errors, [])
+        self.assertTrue(server.closed)
+
+    def test_request_stop_closes_active_calls_and_returns(self) -> None:
+        settings = Settings(freeswitch=FreeSWITCHConfig(audio_fork_available=True))
+        service = ConviFlowService(settings)
+        connection = IdleConnection()
+        server = IdleServer([connection])
+        service.server = server  # type: ignore[assignment]
+        call = FakeCall(connection)
+        with patch("conviflow.app.build_call_session", return_value=call):
+            worker = threading.Thread(target=service.run, daemon=True)
+            worker.start()
+            self.assertTrue(call.started.wait(timeout=1.0))
+            service.request_stop()
+            worker.join(timeout=2.0)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(connection.closed)
+
+    def test_peer_reset_is_contained_and_connection_is_closed(self) -> None:
+        service = ConviFlowService(Settings())
+        connection = ResetConnection()
+        service._handle_connection(connection)  # type: ignore[arg-type]
+        self.assertTrue(connection.closed)
+
+
+if __name__ == "__main__":
+    unittest.main()

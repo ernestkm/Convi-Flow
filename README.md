@@ -1,3 +1,55 @@
+# Convi-Flow
+
+Convi-Flow is a public, MIT-licensed adaptation of
+[AVA Core](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk) for
+FusionPBX/FreeSWITCH, with VoiceStudio providing speech-to-text and
+text-to-speech on the same host and a separately configured OpenAI-compatible
+chat provider for language-model responses.
+
+> **Repository-first status:** the `conviflow` FreeSWITCH slice is under active
+> development and is not live-deployment qualified. `mod_audio_fork` remains
+> disabled by default. Do not apply the example dialplan, reverse proxy,
+> container, DNS, certificate, or module configuration to a production system
+> without a separate reviewed deployment approval.
+
+## Convi-Flow FreeSWITCH slice
+
+The new implementation is in [`conviflow/`](conviflow/). It includes:
+
+- environment-name-only secret configuration;
+- VoiceStudio STT/TTS clients and a separate OpenAI-compatible LLM client;
+- a bounded WebSocket media server for `mod_audio_fork`;
+- fail-closed ESL call control with `audio_fork_available: false` by default;
+- file-only Compose, FusionPBX dialplan, and nginx examples.
+
+Start with the [migration and adaptation guide](docs/CONVI_FLOW/MIGRATION_FROM_AVA.md).
+The example configuration contains no credentials:
+
+```bash
+python3 -m pip install -r requirements-conviflow.txt
+python3 -m conviflow --check-config --config config/convi-flow.example.yaml
+python3 -m unittest \
+  tests.conviflow.test_config \
+  tests.conviflow.test_audio_http \
+  tests.conviflow.test_media \
+  tests.conviflow.test_providers \
+  tests.conviflow.test_conversation \
+  tests.conviflow.test_app -v
+```
+
+[`docker-compose.conviflow.yml`](docker-compose.conviflow.yml) is a packaging
+artifact only. It uses the `conviflow` profile and host networking for host
+loopback VoiceStudio/ESL access; it does not publish the media port. No container
+or live telephony service is started by the validation commands above.
+
+## Upstream AVA Core
+
+The remainder of this README and the upstream documentation describe AVA Core's
+Asterisk/FreePBX functionality and are retained for attribution and historical
+context. They do not describe a completed Convi-Flow FreeSWITCH deployment.
+Upstream authorship, release history, [contributors](CONTRIBUTORS.md), and the
+[MIT license](LICENSE) are preserved; see [NOTICE.md](NOTICE.md).
+
 <div align="center">
 
 <picture>

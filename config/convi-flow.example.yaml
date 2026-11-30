@@ -1,0 +1,75 @@
+# Convi-Flow example configuration. This file contains no secret values.
+# Copy it to a local, ignored configuration file before deployment review.
+service:
+  host: 127.0.0.1
+  port: 8090
+  log_level: INFO
+  max_sessions: 32
+
+freeswitch:
+  esl_host: 127.0.0.1
+  esl_port: 8021
+  esl_password_env: FREESWITCH_ESL_PASSWORD
+  outbound_host: 127.0.0.1
+  outbound_port: 8040
+  media_host: 127.0.0.1
+  media_port: 8091
+  media_path: /audio
+  sample_rate: 16000
+  mix_type: mixed
+  bidirectional_audio: true
+  binary_audio_stream: true
+  # Fail closed until a validated mod_audio_fork build is installed and loaded.
+  audio_fork_available: false
+  bug_name: conviflow
+  # Optional Basic Auth. Set both variable names together and provide their
+  # values through the service environment, never in this YAML file.
+  # media_basic_auth_user_env: CONVIFLOW_MEDIA_USER
+  # media_basic_auth_password_env: CONVIFLOW_MEDIA_PASSWORD
+  # Optional direct TLS. Alternatively use the documented nginx wss proxy.
+  # tls_certfile: /etc/convi-flow/tls/fullchain.pem
+  # tls_keyfile: /etc/convi-flow/tls/privkey.pem
+
+voicestudio:
+  base_url: http://127.0.0.1:3900/v1
+  api_key_env: VOICESTUDIO_API_KEY
+  auth_mode: query
+  stt_model: whisper-1
+  tts_model: tts-1
+  tts_voice: alloy
+  tts_response_format: pcm
+  tts_source_sample_rate: 24000
+  language: en
+  request_timeout_sec: 120.0
+  request_attempts: 3
+  retry_delay_sec: 1.0
+  max_audio_bytes: 8388608
+
+llm:
+  # Any separate OpenAI-compatible chat provider can be used. VoiceStudio does
+  # not provide /v1/chat/completions and is not the LLM endpoint.
+  base_url: https://api.openai.com/v1
+  api_key_env: CONVIFLOW_LLM_API_KEY
+  model: gpt-4o-mini
+  temperature: 0.4
+  max_tokens: 150
+  request_timeout_sec: 60.0
+
+conversation:
+  system_prompt: >-
+    You are Convi-Flow, a concise phone assistant. Answer in one or two short
+    sentences. Never invent facts or promise actions you cannot perform.
+  greeting: Hello, this is Convi-Flow. How can I help you today?
+  goodbye: Goodbye.
+  hangup_markers:
+    - goodbye
+    - bye
+    - that is all
+    - that's all
+  chunk_ms: 320
+  silence_ms: 700
+  min_speech_ms: 250
+  max_utterance_ms: 10000
+  energy_threshold: 1800
+  provider_failure_message: >-
+    I'm having trouble connecting to my speech service. Please try again later.
