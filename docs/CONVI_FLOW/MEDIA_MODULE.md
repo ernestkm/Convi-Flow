@@ -126,10 +126,25 @@ Raw evidence remains outside Git under `/root/convi-flow-build`:
   `protocol-source-check.txt` — revision, license, and extended-argument proof;
 - `evidence/packages-before.tsv`, `packages-after.tsv`, and
   `host-prerequisites-*.txt` — dependency snapshots and versions;
-- `evidence/mod_audio_fork.cyclonedx.json` — 17-component dependency SBOM;
+- `evidence/mod_audio_fork.cyclonedx.json` — 17-component dependency SBOM with
+  SHA-256 `b7dbea6b76a30fdf25a3772041c1d976e2cdafcfaf3dfb509e543ce7b484f7df`;
 - `evidence/mod_audio_fork.so.*` — checksum, file, linkage, and symbol evidence;
 - `logs/apt-install.log`, `cmake-configure.log`, `cmake-build.log`, upstream unit
   logs, and `conviflow-protocol-tests.log` — exact command output.
+
+The complete SBOM was validated against the official CycloneDX 1.5 JSON schema
+from `https://cyclonedx.org/schema/bom-1.5.schema.json` (schema SHA-256
+`a00fcba23a44b72179ac1f288be4c3529b59f6e1b3719709a40685f177516b46`). The
+validator was `check-jsonschema` `0.40.0` with `jsonschema` `4.26.0`, installed
+in the isolated `/root/convi-flow-build/schema-validation-venv` environment:
+
+```bash
+/root/convi-flow-build/schema-validation-venv/bin/check-jsonschema --schemafile /root/convi-flow-build/schema/cyclonedx-1.5/bom-1.5.schema.json /root/convi-flow-build/evidence/mod_audio_fork.cyclonedx.json
+```
+
+Result: `ok -- validation done`. This is full-document schema validation, not a
+JSON syntax-only check. The schema and validation logs remain in the private
+`schema/cyclonedx-1.5` and `logs` evidence directories.
 
 The next boundary is a separately approved installation/load and protocol
 qualification stage. Only after that stage may a local configuration
