@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """VoiceStudio and OpenAI-compatible provider tests using stdlib fakes."""
 
 from __future__ import annotations

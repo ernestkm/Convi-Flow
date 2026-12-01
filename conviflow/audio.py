@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """PCM/WAV helpers for Convi-Flow media handling."""
 
 from __future__ import annotations

@@ -1,5 +1,7 @@
 # Contributors
 
+**Developed By Ernest Manamela**
+
 Thanks to all the people who have contributed to the Asterisk AI Voice Agent!
 
 <!-- ALL-CONTRIBUTORS-LIST:START -->

@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """Configuration loading and secret-handling tests."""
 
 from __future__ import annotations

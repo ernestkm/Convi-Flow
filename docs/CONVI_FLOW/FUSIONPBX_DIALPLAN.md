@@ -1,5 +1,7 @@
 # FusionPBX and FreeSWITCH dialplan guidance
 
+**Developed By Ernest Manamela**
+
 > **File-only example.** The XML below is illustrative and has not been
 > live-qualified. Do not install it, replace the placeholder extension, enable
 > audio forking, or run a FreeSWITCH reload until the complete change has been
@@ -37,12 +39,10 @@ start while it is `false`. Keep this fail-closed behavior until a validated
 `mod_audio_fork` is installed, loaded, and deliberately enabled in the local
 Convi-Flow configuration. Setting the flag does not install a module.
 
-Observed FreeSWITCH is `1.11.4`. The source reference under discussion is
-`W1ck3dZA/mod_audio_fork` at commit
-`0e10fb5663185e283ad5018dc06f7b0447d64a14`, but no license was found. **Do not
-vendor that source.** The pin is not a compatibility or redistribution approval.
-Any build, installation, or load requires explicit approval followed by
-validation against the actual FreeSWITCH installation.
+Observed FreeSWITCH is `1.11.4`. No media-module source or binary is vendored.
+Use a separately pinned, license-verified source revision and preserve its build,
+license, and protocol evidence. Any build, installation, or load requires explicit
+approval followed by validation against the actual FreeSWITCH installation.
 
 ## Example XML — do not apply
 

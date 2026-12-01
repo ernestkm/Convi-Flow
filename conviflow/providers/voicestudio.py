@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """VoiceStudio OpenAI-compatible STT/TTS provider.
 
 VoiceStudio exposes OpenAI-compatible speech routes on the same server as

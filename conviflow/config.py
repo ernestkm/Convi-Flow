@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """Configuration loading and validation for Convi-Flow.
 
 Secrets are never read from YAML. Configuration stores only the *names* of

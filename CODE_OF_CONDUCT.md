@@ -1,18 +1,16 @@
-# Code of Conduct
+# Convi-Flow code of conduct
 
-This project adopts the [Contributor Covenant v2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
+**Developed By Ernest Manamela**
 
-By participating in this project, you agree to abide by its terms.
+Participants must be respectful, constructive, and truthful. Give actionable
+feedback, credit prior work, protect private information, and distinguish observed
+evidence from assumptions.
 
-## Enforcement
+Harassment, discrimination, personal attacks, deliberate disclosure of private
+information, and bad-faith disruption are not accepted. This applies to issues,
+reviews, contributions, and project communication.
 
-Instances of unacceptable behavior may be reported to: **security@jugaar.llc**
-
-Reports will be reviewed and investigated promptly and fairly. All community leaders are obligated to respect the privacy and security of the reporter.
-
-## Summary
-
-We are committed to making participation in this project a welcoming experience for everyone, regardless of background or identity. We expect all participants to communicate respectfully, accept constructive feedback gracefully, and focus on what is best for the community.
-
-For the full text of our code of conduct, please visit:
-https://www.contributor-covenant.org/version/2/1/code_of_conduct/
+Report conduct concerns privately through the maintainer's GitHub profile:
+<https://github.com/ernestkm>. Do not include secrets or caller data. The
+maintainer may edit, remove, or reject content and restrict participation when
+necessary to protect the project and its participants.

@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """Small stdlib fakes shared by the Convi-Flow test modules."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """Provider-agnostic OpenAI-compatible chat completion client."""
 
 from __future__ import annotations
