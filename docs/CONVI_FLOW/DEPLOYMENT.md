@@ -119,7 +119,7 @@ before substituting another topology.
 
 ## 3a. Limited target-host installation evidence — 2026-12-01
 
-**Task 4 status: blocked/incomplete pending independent re-review.**
+**Task 4 status: passed scoped re-review at `651fd14a`; Task 5 remains separately qualified below.**
 
 One explicitly authorized installation used Convi-Flow source revision
 `3d189a82f73fe57ed0bf6e9a91cf37bef0697662` and the MIT-licensed
@@ -192,6 +192,40 @@ Verify on the target, with sanitized evidence:
 
 Remove or disable the test route after acceptance. Do not promote it to a
 production destination without separate approval.
+
+## 4a. Controlled-call evidence — 2026-12-01
+
+**Task 5 status: partial; full conversational qualification failed.** The target
+runtime was built from Convi-Flow revision
+`3d189a82f73fe57ed0bf6e9a91cf37bef0697662`, with evidence collected against
+documentation base `651fd14a7e20ffbaa6b91353a734ca12de88c4da`. The pinned module
+was `52c842e944e1b3dbc6bdba328b5d74e173e613db`, with installed SHA-256
+`dae67c99f730fe6ddaad3cee7aab98e490436feb2b222980c7afbd18beb428b9`.
+Only local loopback calls and private test credentials were used. No production
+destination, public listener, DNS, certificate, or public proxy route was added.
+
+| Check | Result and observed evidence |
+| --- | --- |
+| Isolated route and metadata | **PASS, limited.** A FusionPBX dialplan-store route supplied the actual B-leg UUID in `callUuid`, `mixed` 16 kHz audio, and an `endless_playback` silence writer. A static XML include was not served by the active Lua XML handler. |
+| Valid Basic Auth and binary media | **PASS, protocol only.** The module authenticated, negotiated `audio.drachtio.org`, sent real UUID metadata and binary caller frames, and accepted binary TTS greeting frames plus JSON `killAudio`. A controlled prompt reached the STT request body. This is not intelligibility or conversation evidence. |
+| Real STT → LLM → TTS | **FAIL.** No transcription returned HTTP 200 and no real chat-completion request followed. VoiceStudio's active large-v3 ASR process was OOM-killed twice; request aliases resolve to that same backend. |
+| Provider timeout/failure behavior | **FAIL, not qualified.** Real ASR disconnects and provider retries were observed, but a controlled timeout/failure message and bounded recovery were not completed. |
+| Invalid Basic Auth, JSON `playAudio`, hangup markers/final-word audibility, assistant hangup, and concurrency | **SKIPPED.** No preserved live evidence covers these checks. |
+| Caller cleanup | **PASS, limited.** Controlled caller-side hangups closed media and cleared the owned channels, including failure-path cleanup; no post-conversation caller hangup was qualified. |
+| Active-call SIGTERM and active-call restart | **SKIPPED.** These actions were not run. |
+| Post-reboot recovery | **PASS, idle scope.** After an unplanned host reboot, FreeSWITCH was healthy with `NRestarts=0`, the current module inode/hash matched, Convi-Flow ran the recorded image with no published ports, and only `127.0.0.1:8091` listened for media. The real VoiceStudio `/v1/models` route returned the expected STT/TTS models. |
+
+The test route, database entry, route-cache entry, media credentials, and global
+channel-variable sources were removed. The accepted private runtime was restored
+with media authentication unset and direct loopback VoiceStudio access. Aggregate
+calls/channels returned to zero, test taps stopped, and no test sockets remained.
+Raw events and recordings remain outside Git.
+
+This evidence does not establish a completed conversation, audible final words,
+production readiness, or safe active-call lifecycle behavior. The ASR resource
+failure must be resolved before another real conversational attempt. Do not retry
+large-v3 ASR on this constrained target without a separately reviewed resource
+plan, and retain the historical prohibition on live module unload.
 
 ## 5. Stage public WSS after approval
 

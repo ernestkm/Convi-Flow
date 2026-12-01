@@ -9,10 +9,12 @@ and a separate OpenAI-compatible chat model.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests. It is not
-live-qualified. No production-readiness or successful-call claim is implied.
-`audio_fork_available` remains `false` until a pinned, license-verified media
-module is installed and validated on the target host.
+clients, deployment examples, and focused automated tests. Controlled target
+checks established limited authenticated binary-media flow, but the real STT
+path failed before a conversation completed. No production-readiness or
+successful-conversation claim is implied. The source example keeps
+`audio_fork_available` as `false`; a private runtime may enable it only after a
+pinned, license-verified media module is installed and validated on the target.
 
 ## Repository layout
 
