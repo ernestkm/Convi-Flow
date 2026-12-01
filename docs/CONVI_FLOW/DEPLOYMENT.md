@@ -241,6 +241,83 @@ plan, and retain the historical prohibition on live module unload.
    Auth, two-way public WSS media, and `/` returning `404`. Public reachability
    alone does not qualify media or calls.
 
+## 5a. Public WSS route evidence — 2026-12-01
+
+**Task 6 status: route published, authenticated, and verified for two-way media
+through the public edge. The remaining constraint is speech-engine throughput,
+recorded below; no call-level or production-readiness claim is made.**
+
+DNS, certificate, proxy, and authentication were completed on the target host.
+The public hostname `convi-flow.hostedservices.cloud` resolves through the
+approved DNS provider to Cloudflare, and the zone remains in strict TLS mode.
+The certificate covers that exact hostname, was issued through the approved ACME
+workflow, has restricted key permissions, and expires on 2027-03-01; key
+material was never printed. A pre-change backup of the proxy and certificate
+state is retained privately outside Git.
+
+Before publishing, the host proxy configuration was repaired reversibly because
+several unrelated virtual hosts referenced missing certificate material. All
+referenced lineages were reissued through the approved ACME workflow over IPv4,
+`nginx -t` passed, the proxy service started with a zero restart counter, and
+all twelve previously broken virtual hosts responded without a `5xx`. The
+Convi-Flow virtual host was installed only after that repair.
+
+The published virtual host is media-only:
+
+- exactly `location = /audio` proxies to the Convi-Flow listener on
+  `127.0.0.1:8091`, preserving the `/audio` URI;
+- WebSocket upgrade headers use a Convi-Flow-owned map, buffering is disabled,
+  and read/send timeouts are extended for call duration;
+- `location /` returns `404`, so no unrelated path is exposed;
+- Basic Auth is enforced by the proxy with a bcrypt `htpasswd` file owned by the
+  proxy group at `0640`; the credential was generated once into a private store
+  and never printed;
+- container-level media authentication remains unset in this deployment, so the
+  proxy is the enforcing layer and `Authorization` is forwarded upstream.
+
+| Check | Result and observed evidence |
+| --- | --- |
+| Public DNS | **PASS.** `A convi-flow.hostedservices.cloud` exists in the approved zone, is proxied, and public answers are Cloudflare edge addresses. |
+| Certificate | **PASS.** Exact hostname, Let's Encrypt chain, valid to 2027-03-01; no key material printed. |
+| Proxy config validity | **PASS.** `nginx -t` succeeds; proxy active with a zero restart counter; unrelated virtual hosts restored without `5xx`. |
+| Root and unrelated paths | **PASS.** `/` returns `404`. `/audio/`, `/audio/extra`, `/v1/models`, `/health`, `/.well-known/security.txt`, and a status path also return `404`. The `404` response carries `server: cloudflare` and no origin version banner. |
+| Unauthenticated and bad auth | **PASS.** `/audio` returns `401` with no credentials, with wrong credentials, and for `GET`, `POST`, and `OPTIONS`. |
+| Valid auth and WSS upgrade (origin) | **PASS.** Verified locally against the origin address with correct SNI/Host: real WebSocket upgrade returns `101`. |
+| Valid auth and WSS upgrade (public) | **PASS.** Through a Cloudflare edge address: `101`, `Sec-WebSocket-Accept` matches the client key, `CF-RAY` present, `server: cloudflare`; the edge certificate is Cloudflare's universal certificate for the zone. |
+| Uplink media | **PASS.** The connection accepted the caller metadata JSON and binary uplink frames, before and after playback, and stayed open. |
+| Downlink media (origin) | **PASS.** A single authenticated origin connection received the `killAudio` control frame at about 110 s and then **31 230 binary bytes in 10 frames** of L16 downlink audio; the first payload bytes were non-zero PCM samples. |
+| Downlink media (public) | **PASS.** The same probe through a Cloudflare edge address received `killAudio` at about 30 s and **31 272 binary bytes in 10 frames**; the socket stayed usable for uplink afterwards. Two-way media through the published route is therefore demonstrated. |
+
+The two-way verification used a deliberately short probe greeting so that the
+slow CPU speech engine could finish inside a bounded window. The full production
+greeting text was restored immediately afterwards.
+
+### Speech-engine throughput constraint
+
+The target host runs the speech engine on CPU with one worker and no GPU
+(`device: cpu`, worker pool of one). Measured on the target:
+
+- a one-word utterance produced about 1.2 s of audio in about 91 s;
+- the full configured greeting (about 3 s of audio) took about 219 s, roughly
+  72x realtime;
+- a second concurrent request was refused with `429` "worker pool is saturated";
+- host free memory sat near 200 MiB with the kernel reclaiming pages.
+
+The live configuration therefore raises the speech request timeout to 400 s so
+the greeting is not abandoned mid-synthesis, and the failure mode without that
+change is a `TimeoutError` in `_speak` with **no** downlink audio at all. This is
+a capacity limitation of the target speech deployment, not a proxy, routing, or
+authentication defect: a production voice agent on this host needs a CPU-realtime
+engine, a GPU, or additional workers before greeting latency is acceptable. The
+architecture is unchanged and no code workaround was added.
+
+To roll this stage back, disable the Convi-Flow virtual host and use the normal
+approved proxy reload only after `nginx -t` succeeds, or restore the private
+pre-change proxy backup. Remove the proxy credential file and rotate the
+credential if exposure is suspected. DNS and certificate changes may remain in
+place because they do not by themselves expose media. Do not leave an
+unauthenticated or unverified media endpoint active.
+
 ## 6. Roll back a failed stage
 
 Use the private backups captured before the stage. Stop new exposure first, then
