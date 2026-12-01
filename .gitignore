@@ -273,6 +273,9 @@ bin/SHA256SUMS
 COMPLETE_*.conf
 COMPLETE_*.md
 
+# Isolated implementation workspaces
+.worktrees/
+
 # Dialplan test/debug files (keep in archived/, never commit)
 dialplan_*.conf
 PRE_MERGE_CHECKLIST.md
