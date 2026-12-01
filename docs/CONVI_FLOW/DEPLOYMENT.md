@@ -7,6 +7,36 @@
 > starting or reloading a service, changing DNS or certificates, exposing public
 > media, or placing a call. The repository examples perform none of those actions.
 
+## About Convi-Flow
+
+Convi-Flow is a standalone voice-agent service for FusionPBX/FreeSWITCH
+telephone systems. It answers inbound calls, listens to the caller,
+transcribes speech to text, generates a reply with a large language model,
+synthesizes that reply back to speech, and plays it into the call — all in
+real time over a single WebSocket media connection per call.
+
+The service is a single Python process that sits between the PBX and two
+upstream providers:
+
+- **VoiceStudio** (or any compatible STT/TTS HTTP service) handles speech
+  recognition and speech synthesis.
+- **Any OpenAI-compatible chat model** handles the reasoning/reply step.
+
+FreeSWITCH answers the call and forks its audio to Convi-Flow through the
+`mod_audio_fork` module. Convi-Flow runs a per-call loop: greet, listen,
+transcribe, reason, speak, repeat — until the caller hangs up, says a hangup
+phrase, or the service shuts down. Call control (hangup) goes back to
+FreeSWITCH over ESL using the exact channel UUID from the call metadata.
+
+The service is designed to be deployed alongside an existing PBX without
+replacing it: it opens no public port by default, keeps all listeners on
+loopback, stores no secrets in configuration files, and fails closed until a
+license-verified media module is explicitly enabled. Public exposure is a
+separate, approved nginx step.
+
+For a full description of what Convi-Flow is used for, its architecture, and
+its design properties, see the [README](../../README.md).
+
 ## Current limits and external prerequisites
 
 The source and automated tests do not establish production readiness. Resolve
