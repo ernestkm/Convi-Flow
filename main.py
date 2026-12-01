@@ -1,9 +1,7 @@
-import asyncio
-import os
-from src.engine import main
+"""Convi-Flow source-checkout entry point. Developed By Ernest Manamela."""
+
+from conviflow.__main__ import main
+
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(main())
-    except (KeyboardInterrupt, SystemExit):
-        pass
+    main()

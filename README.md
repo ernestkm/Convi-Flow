@@ -1,338 +1,117 @@
 # Convi-Flow
 
-Convi-Flow is a public, MIT-licensed adaptation of
-[AVA Core](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk) for
-FusionPBX/FreeSWITCH, with VoiceStudio providing speech-to-text and
-text-to-speech on the same host and a separately configured OpenAI-compatible
-chat provider for language-model responses.
+**Developed By Ernest Manamela**
 
-> **Repository-first status:** the `conviflow` FreeSWITCH slice is under active
-> development and is not live-deployment qualified. `mod_audio_fork` remains
-> disabled by default. Do not apply the example dialplan, reverse proxy,
-> container, DNS, certificate, or module configuration to a production system
-> without a separate reviewed deployment approval.
+Convi-Flow is a standalone FusionPBX/FreeSWITCH voice-agent service. It connects
+FreeSWITCH call control and forked media to VoiceStudio speech-to-text/text-to-speech
+and a separate OpenAI-compatible chat model.
 
-## Convi-Flow FreeSWITCH slice
+## Status
 
-The new implementation is in [`conviflow/`](conviflow/). It includes:
+The source includes fail-closed configuration, media-session handling, provider
+clients, deployment examples, and focused automated tests. Controlled target
+checks established limited authenticated binary-media flow, but the real STT
+path failed before a conversation completed. No production-readiness or
+successful-conversation claim is implied. The source example keeps
+`audio_fork_available` as `false`; a private runtime may enable it only after a
+pinned, license-verified media module is installed and validated on the target.
 
-- environment-name-only secret configuration;
-- VoiceStudio STT/TTS clients and a separate OpenAI-compatible LLM client;
-- a bounded WebSocket media server for `mod_audio_fork`;
-- fail-closed ESL call control with `audio_fork_available: false` by default;
-- file-only Compose, FusionPBX dialplan, and nginx examples.
+## Repository layout
 
-Start with the [migration and adaptation guide](docs/CONVI_FLOW/MIGRATION_FROM_AVA.md).
-The example configuration contains no credentials:
+- `conviflow/` — service, configuration, ESL, media, and provider implementation.
+- `tests/conviflow/` — isolated tests using synthetic data and local fakes.
+- `config/convi-flow.example.yaml` — non-secret source configuration.
+- `deploy/nginx/convi-flow.conf` — commented public WSS example.
+- `docs/CONVI_FLOW/` — dialplan, deployment, rollback, and migration guidance.
+- `scripts/validate_conviflow.py` — branding, secret-marker, and local-link checks.
 
-```bash
-python3 -m pip install -r requirements-conviflow.txt
-python3 -m conviflow --check-config --config config/convi-flow.example.yaml
-python3 -m unittest \
-  tests.conviflow.test_config \
-  tests.conviflow.test_audio_http \
-  tests.conviflow.test_media \
-  tests.conviflow.test_providers \
-  tests.conviflow.test_conversation \
-  tests.conviflow.test_app -v
-```
+## Local setup
 
-[`docker-compose.conviflow.yml`](docker-compose.conviflow.yml) is a packaging
-artifact only. It uses the `conviflow` profile and host networking for host
-loopback VoiceStudio/ESL access; it does not publish the media port. No container
-or live telephony service is started by the validation commands above.
-
-## Upstream AVA Core
-
-The remainder of this README and the upstream documentation describe AVA Core's
-Asterisk/FreePBX functionality and are retained for attribution and historical
-context. They do not describe a completed Convi-Flow FreeSWITCH deployment.
-Upstream authorship, release history, [contributors](CONTRIBUTORS.md), and the
-[MIT license](LICENSE) are preserved; see [NOTICE.md](NOTICE.md).
-
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner_dark_mode.png?v=9">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner_light_mode.png?v=9">
-  <img alt="AVA Core — AI Voice Agent for Asterisk" src="assets/banner_light_mode.png?v=9" width="100%">
-</picture>
-
-[![Version](https://img.shields.io/badge/version-7.7.5-blue.svg)](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/releases)
-[![CI](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Discord](https://dcbadge.limes.pink/api/server/ysg8fphxUe?style=plastic)](https://discord.gg/ysg8fphxUe)
-
-</div>
-
-AVA Core is an open-source AI voice agent for Asterisk and FreePBX. Build phone
-agents using realtime voice providers or modular speech-to-text, language-model,
-and text-to-speech pipelines, managed through a self-hosted Admin UI.
-
-> **Managing multiple PBXs or customer installations?** [Explore AVA Operator](https://operator.agent6789.com/?utm_source=github&utm_medium=readme&utm_campaign=ava_operator_preview&utm_content=core_readme) — the commercial multi-installation management layer built around AVA Core, currently available as an early-access preview. AVA Core remains MIT-licensed, free, and fully functional on its own.
-
-<a id="-table-of-contents"></a>
-
-[Quick Start](#quick-start) · [Capabilities](#capabilities) · [Demo](#demo) ·
-[Documentation](#documentation) · [Contributing](#contributing) · [Community](#community-and-support)
-
-<a id="-quick-start"></a>
-<a id="-requirements"></a>
-
-## Quick Start
-
-For a fresh installation, use a Linux x86_64 host with Docker Compose v2 and an
-Asterisk 18+ / FreePBX system with ARI enabled. Cloud configurations start with
-2 CPU cores and 4 GB RAM; local inference needs additional resources. Check
-[supported platforms](docs/SUPPORTED_PLATFORMS.md) and
-[transport compatibility](docs/Transport-Mode-Compatibility.md) first; some
-transports require newer Asterisk versions or additional modules.
-
-**Already running AVA?** Follow the
-[v7.7.5 upgrade guide](docs/INSTALLATION.md#upgrade-to-v775-existing-checkout)
-instead of cloning another installation.
-
-On the AVA host:
-
-Use the commands below once v7.7.5 appears in GitHub Releases. Until then, use
-the guide from the latest published release. v7.7.1 and earlier checkouts use
-the [older-checkout recovery](docs/CLI_TOOLS_GUIDE.md#standalone-compose-and-older-helpers).
+Python 3.11 is required.
 
 ```bash
-git clone --branch v7.7.5 https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk.git
-cd AVA-AI-Voice-Agent-for-Asterisk
-sudo ./preflight.sh --apply-fixes
-./install.sh --ui
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+cp config/convi-flow.example.yaml config/convi-flow.local.yaml
+cp .env.example .env
 ```
 
-Review preflight's findings before continuing. The installer rechecks Docker
-build readiness as your current user, prepares `.env`, and builds/starts only the
-Admin UI. It selects Compose automatically and handles the scoped
-`network.host` entitlement retry. Builds use the active Docker context's built-in
-builder unless you explicitly set `BUILDX_BUILDER`. No preliminary `docker pull`
-or custom insecure builder is required. See [build troubleshooting](docs/BUILD_TROUBLESHOOTING.md).
+Both copied files are ignored by Git. Keep credentials in environment variables
+or the local ignored `.env` file used by your process manager. Never put
+credential values in YAML or commit `.env`. The example references these required
+values:
 
-Open `http://<server-ip>:3003`. Retrieve the one-time admin password:
+- `FREESWITCH_ESL_PASSWORD`
+- `VOICESTUDIO_API_KEY`
+- `CONVIFLOW_LLM_API_KEY`
+
+Optional media Basic Auth uses `CONVIFLOW_MEDIA_USER` and
+`CONVIFLOW_MEDIA_PASSWORD` together.
+
+Validate the redacted configuration without opening listeners:
 
 ```bash
-docker logs admin_ui | grep -i password
+.venv/bin/python -m conviflow \
+  --config config/convi-flow.local.yaml --check-config
 ```
 
-Sign in as **admin** and change the password at first login. **Restrict port 3003 to trusted access** using
-a firewall, VPN, or an authenticated TLS reverse proxy; do not expose plain HTTP
-admin access to the public internet.
+## Verification
 
-Complete the Setup Wizard, then follow [First successful call](docs/FIRST_CALL.md)
-for engine readiness, the generated dialplan, FreePBX/plain-Asterisk routing, and
-a verified two-way conversation. Saving settings alone does not complete setup.
-The guide also covers CLI/manual installation, permissions, and recovery;
-[local AI setup](docs/LOCAL_ONLY_SETUP.md) covers CPU/GPU configurations.
+```bash
+python3 scripts/validate_conviflow.py
+.venv/bin/python -m pytest -q tests/conviflow
+.venv/bin/python -m compileall -q conviflow main.py scripts/validate_conviflow.py
+.venv/bin/python -m conviflow \
+  --config config/convi-flow.example.yaml --check-config
+```
 
-### OpenAI-compatible transcription
+The repository validator includes the local Markdown link checker. Validate
+Compose with synthetic values, never real credentials in shell history:
 
-The Admin API can expose local STT through authenticated OpenAI-compatible
-endpoints, without cloud fallback or a transcription UI. See the
-[transcription guide](docs/OpenAI-Compatible-Transcription.md) for setup,
-supported backends, limits and live-call priority.
+```bash
+FREESWITCH_ESL_PASSWORD=ci-validation-only \
+VOICESTUDIO_API_KEY=ci-validation-only \
+CONVIFLOW_LLM_API_KEY=ci-validation-only \
+docker compose config --quiet
+git diff --check
+```
 
-<a id="-features"></a>
-<a id="-why-asterisk-ai-voice-agent"></a>
-<a id="-ai-powered-actions"></a>
-<a id="-admin-ui"></a>
+## Container build
 
-## Capabilities
+Copy `.env.example` to `.env`, provision values locally, and create
+`config/convi-flow.local.yaml`. Compose mounts that file read-only at runtime.
+Build and validate without starting a listener:
 
-- **Realtime or modular voice:** use a full voice-agent provider, or select
-  separate STT, LLM, and TTS backends.
-- **Self-hosted management:** configure providers and Agents, inspect Call
-  History, filter/export records, and manage updates through the Admin UI.
-- **Telephony tools:** transfers, extension availability, voicemail, and hangup
-  controls integrated with Asterisk.
-- **Business integrations:** Google/Microsoft calendars, opt-in Teams meetings,
-  Calendly booking, Pushover, email, HTTP summaries, MCP, and optional
-  [A2A delegation](docs/A2A-Agent-Tool.md) with per-Agent access controls.
-- **Cloud, hybrid, or local operation:** choose where audio and model inference
-  run. Hybrid deployments still send the configured inputs to cloud services.
-- **Operational diagnostics:** CLI health checks, sanitized support packages,
-  metrics, and documented upgrade/recovery paths.
+```bash
+docker compose --env-file .env config --quiet
+docker compose --env-file .env build
+```
 
-### Providers and deployment modes
+Start the service only after host-specific module, provider, network, and rollback
+review is complete and the local configuration deliberately enables media:
 
-| Mode | Options | Setup |
-| --- | --- | --- |
-| Realtime voice agents | Deepgram, OpenAI Realtime, Google Live/Vertex, ElevenLabs, xAI Grok | [Provider guides](docs/README.md#provider-setup-guides) |
-| Modular pipelines | Mix supported STT, LLM and TTS adapters, including OpenAI-compatible endpoints | [Pipeline configuration](docs/Configuration-Reference.md#pipeline-configurations) |
-| Local or hybrid | Local speech and/or LLM inference, optional GPU acceleration and remote local-model servers | [Local setup](docs/LOCAL_ONLY_SETUP.md) |
+```bash
+docker compose --env-file .env up -d
+```
 
-Model availability, tools, latency, and transport support vary by configuration.
-Use the [compatibility matrix](docs/Transport-Mode-Compatibility.md) and
-[release validation evidence](docs/baselines/golden/v7.7.5-validation-matrix.md)
-rather than assuming every provider/transport combination is qualified.
+The container uses host networking to reach loopback FreeSWITCH and VoiceStudio
+services. No media port is published. Review this model before using another
+container network.
 
-AudioSocket and ExternalMedia RTP are configuration-dependent; Media WebSocket
-is opt-in and has additional Asterisk requirements. See the
-[WebSocket guide](docs/WebSocket-Transport.md).
-[Outbound campaigns](docs/OUTBOUND_CALLING.md) and
-[VICIdial integration](docs/Vicidial-Setup.md) remain alpha;
-[FreeSWITCH setup](docs/FS-PBX-Setup-Instructions.md) is community-maintained.
+## Deployment and rollback boundaries
 
-<a id="-demo"></a>
+Follow the [deployment and rollback runbook](docs/CONVI_FLOW/DEPLOYMENT.md) for
+staged runtime review, controlled-call qualification, public WSS, restoration
+order, and unresolved external prerequisites. Also read the
+[FusionPBX dialplan guidance](docs/CONVI_FLOW/FUSIONPBX_DIALPLAN.md) and
+[commented nginx example](deploy/nginx/convi-flow.conf).
 
-## Demo
+Module installation, route or service changes, DNS, certificate issuance, public
+routing, and controlled calls require separate approval and target-host
+verification. The examples perform no live changes. The planned public hostname
+is unresolved, no media module is vendored, and no production-readiness or
+successful-call claim is made.
 
-[![Watch the demo](https://img.youtube.com/vi/fDZ_yMNenJc/hqdefault.jpg)](https://youtu.be/fDZ_yMNenJc "Asterisk AI Voice Agent v6.1 Deep Dive")
-
-[Demo homepage](https://demo.agent6789.com) ·
-[Setup videos](https://www.youtube.com/@Jugaarooo)
-
-Try the US demo lines and follow the current voice menu:
-
-- **Standard voice:** (925) 736-6718
-- **HD voice:** (909) 788-2282
-
-HD voice requires a G.722-capable carrier/device path and the opt-in
-`wideband_pcm_16k` Audio Profile; other calls fall back to standard telephony
-audio. The video is a v6.1 walkthrough, not a description of every current UI
-screen or model.
-
-<a id="-documentation"></a>
-<a id="-agent-cli-tools"></a>
-<a id="-advanced-setup-cli"></a>
-<a id="-configuration"></a>
-<a id="-project-architecture"></a>
-
-## Documentation
-
-| I want to… | Start here |
-| --- | --- |
-| Install, upgrade, or recover | [Installation](docs/INSTALLATION.md) · [Migration notes](docs/MIGRATION.md) |
-| Connect my PBX | [FreePBX guide](docs/FreePBX-Integration-Guide.md) · [Transport matrix](docs/Transport-Mode-Compatibility.md) |
-| Configure providers and Agents | [Admin UI](docs/ADMIN_UI_GUIDE.md) · [Agents](docs/AGENTS.md) · [Configuration](docs/Configuration-Reference.md) |
-| Add actions and integrations | [Tools](docs/TOOL_CALLING_GUIDE.md) · [MCP](docs/MCP_INTEGRATION.md) |
-| Operate and troubleshoot | [CLI](docs/CLI_TOOLS_GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING_GUIDE.md) · [Monitoring](docs/MONITORING_GUIDE.md) |
-| Understand or extend the code | [Architecture](docs/contributing/architecture-quickstart.md) · [Developer guides](docs/contributing/README.md) |
-
-The core services are `ai_engine` and `admin_ui`; `local_ai_server` and
-`updater` are optional. Run only the services required by your deployment.
-
-[All documentation](docs/README.md) · [Roadmap](docs/ROADMAP.md) ·
-[Security policy](SECURITY.md) ·
-[Ask DeepWiki](https://deepwiki.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk)
-
-<a id="-whats-new"></a>
-
-### v7.7.5 highlights
-
-- Synchronized provider/model/voice catalogs and opt-in speech workflows.
-- Stored-credential protection, resilient Call History upgrades and CPU image security fixes.
-- Inbound inactivity destinations, fax handoff preservation and Grok call fixes.
-- Background Docker cleanup with progress and recoverable job status.
-
-See the [changelog](CHANGELOG.md) for detailed changes and contributor credit,
-[GitHub Releases](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/releases)
-for artifacts, and [migration notes](docs/MIGRATION.md#v774-to-v775) before upgrading.
-Earlier release notes remain in the changelog and versioned repository history.
-
-<a id="-contributing"></a>
-
-## Contributing
-
-Code, documentation, tests, bug reports, and real-world validation are welcome.
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[developer quickstart](docs/contributing/quickstart.md).
-Include reproducible evidence and follow the
-[PR review workflow](docs/contributing/PULL_REQUEST_WORKFLOW.md).
-Documentation and many automated tests do not require a PBX.
-
-If you use an AI coding assistant, [AVA.mdc](AVA.mdc) provides optional project
-context. All contributions still require appropriate testing and review.
-
-## Contributors
-
-<table>
-<tr>
-<td align="center"><a href="https://github.com/hkjarral"><img src="https://github.com/hkjarral.png" width="60" alt="hkjarral"><br><sub><b>hkjarral</b></sub></a><br>Architecture, Code</td>
-<td align="center"><a href="https://github.com/a692570"><img src="https://github.com/a692570.png" width="60" alt="a692570"><br><sub><b>Abhishek</b></sub></a><br>Telnyx LLM Provider</td>
-<td align="center"><a href="https://github.com/turgutguvercin"><img src="https://github.com/turgutguvercin.png" width="60" alt="turgutguvercin"><br><sub><b>turgutguvercin</b></sub></a><br>NumPy Resampler</td>
-<td align="center"><a href="https://github.com/Scarjit"><img src="https://github.com/Scarjit.png" width="60" alt="Scarjit"><br><sub><b>Scarjit</b></sub></a><br>Code</td>
-<td align="center"><a href="https://github.com/egorky"><img src="https://github.com/egorky.png" width="60" alt="egorky"><br><sub><b>egorky</b></sub></a><br>Azure STT/TTS Provider</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/alemstrom"><img src="https://github.com/alemstrom.png" width="60" alt="alemstrom"><br><sub><b>alemstrom</b></sub></a><br>Docs — PBX Setup</td>
-<td align="center"><a href="https://github.com/gcsuri"><img src="https://github.com/gcsuri.png" width="60" alt="gcsuri"><br><sub><b>gcsuri</b></sub></a><br>Code — Google Calendar</td>
-<td align="center"><a href="https://github.com/octo-patch"><img src="https://github.com/octo-patch.png" width="60" alt="octo-patch"><br><sub><b>octo-patch</b></sub></a><br>MiniMax LLM Provider</td>
-<td align="center"><a href="https://github.com/neilruaro-camb"><img src="https://github.com/neilruaro-camb.png" width="60" alt="neilruaro-camb"><br><sub><b>neilruaro-camb</b></sub></a><br>CAMB AI TTS Provider</td>
-<td align="center"><a href="https://github.com/Ai-chan-0411"><img src="https://github.com/Ai-chan-0411.png" width="60" alt="Ai-chan-0411"><br><sub><b>Ai-chan-0411</b></sub></a><br>Transcript Search, Health Badges</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/exaland"><img src="https://github.com/exaland.png" width="60" alt="exaland"><br><sub><b>exaland</b></sub></a><br>Outbound .ULAW Compatibility</td>
-<td align="center"><a href="https://github.com/YosefAdPro"><img src="https://github.com/YosefAdPro.png" width="60" alt="YosefAdPro"><br><sub><b>YosefAdPro</b></sub></a><br>Agents API/OpenAPI</td>
-<td align="center"><a href="https://github.com/cswilsnetex"><img src="https://github.com/cswilsnetex.png" width="60" alt="cswilsnetex"><br><sub><b>Chris Wilson</b></sub></a><br>Transfers, AudioSocket, Calendar, Admin UI</td>
-<td align="center"><a href="https://github.com/Rea-PC08"><img src="https://github.com/Rea-PC08.png" width="60" alt="Rea-PC08"><br><sub><b>Rea-PC08</b></sub></a><br>Fish Audio TTS, Call History Filters</td>
-<td align="center"><a href="https://github.com/arnavp27"><img src="https://github.com/arnavp27.png" width="60" alt="arnavp27"><br><sub><b>Arnav Patil</b></sub></a><br>Admin UI Accessibility, Numeric Alignment, Empty States</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/alceops"><img src="https://github.com/alceops.png" width="60" alt="alceops"><br><sub><b>Alce</b></sub></a><br>OpenAI Streaming Timeouts</td>
-<td align="center"><a href="https://github.com/Genmin"><img src="https://github.com/Genmin.png" width="60" alt="Genmin"><br><sub><b>Joey Roth</b></sub></a><br>OpenAI Tool-call Tests</td>
-<td align="center"><a href="https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/commit/3053c616"><img src="https://img.shields.io/badge/contributor-Ivan%20Garcia-blue" alt="Ivan Garcia contributor badge"><br><sub><b>Ivan Garcia</b></sub></a><br>Azure STT/TTS, OpenAI GA Tools</td>
-<td align="center"><a href="https://github.com/pcbeingused333"><img src="https://github.com/pcbeingused333.png" width="60" alt="pcbeingused333"><br><sub><b>alexcastgonz</b></sub></a><br>Pipeline Tool Calls, Google/Ollama, CLI</td>
-<td align="center"><a href="https://github.com/lucamancusodev"><img src="https://github.com/lucamancusodev.png" width="60" alt="lucamancusodev"><br><sub><b>lucamancusodev</b></sub></a><br>Transfer Reports, Notification Requirements</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/pi0n00r"><img src="https://github.com/pi0n00r.png" width="60" alt="pi0n00r"><br><sub><b>pi0n00r</b></sub></a><br>Local AI, Transcription, MCP, A2A</td>
-<td align="center"><a href="https://github.com/MVECoder"><img src="https://github.com/MVECoder.png" width="60" alt="MVECoder"><br><sub><b>MVECoder</b></sub></a><br>Grok, Fax and Lifecycle Reports</td>
-<td align="center"><a href="https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/commit/06f039dcf293128fa55478cb4bbd584fadf8f131"><img src="https://img.shields.io/badge/contributor-NC-blue" alt="NC contributor badge"><br><sub><b>NC</b></sub></a><br>Local AI Environment Parser</td>
-<td align="center"><a href="https://github.com/theluckystrike"><img src="https://github.com/theluckystrike.png" width="60" alt="theluckystrike"><br><sub><b>Michael (theluckystrike)</b></sub></a><br>Farewell Hangup Fix</td>
-<td align="center"><a href="https://github.com/kevinrossen"><img src="https://github.com/kevinrossen.png" width="60" alt="kevinrossen"><br><sub><b>Kevin Rossen</b></sub></a><br>HTTP Template Security</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/abaichuan1017"><img src="https://github.com/abaichuan1017.png" width="60" alt="abaichuan1017"><br><sub><b>Kai (abaichuan1017)</b></sub></a><br>Local Pipeline Diagnostics Docs</td>
-<td align="center"><a href="https://github.com/Andrew-Engelbrecht"><img src="https://github.com/Andrew-Engelbrecht.png" width="60" alt="Andrew-Engelbrecht"><br><sub><b>Andrew-Engelbrecht</b></sub></a><br>Inactivity Fallback Proposal and Upgrade Report</td>
-<td align="center"><a href="https://github.com/jjaroztegi"><img src="https://github.com/jjaroztegi.png" width="60" alt="jjaroztegi"><br><sub><b>jjaroztegi</b></sub></a><br>Media Reports and Reproduction</td>
-<td align="center"><a href="https://github.com/ibewackofreak"><img src="https://github.com/ibewackofreak.png" width="60" alt="ibewackofreak"><br><sub><b>ibewackofreak</b></sub></a><br>Docker Bootstrap Report</td>
-<td align="center"><a href="https://github.com/lucivan212"><img src="https://github.com/lucivan212.png" width="60" alt="lucivan212"><br><sub><b>lucivan212</b></sub></a><br>Recording Access Proposal</td>
-</tr>
-<tr>
-<td align="center"><a href="https://github.com/comedianhhh"><img src="https://github.com/comedianhhh.png" width="60" alt="comedianhhh"><br><sub><b>comedianhhh</b></sub></a><br>SenseVoice STT</td>
-<td align="center"><a href="https://github.com/LauraGPT"><img src="https://github.com/LauraGPT.png" width="60" alt="LauraGPT"><br><sub><b>LauraGPT</b></sub></a><br>SenseVoice Proposal</td>
-</tr>
-</table>
-
-See [CONTRIBUTORS.md](CONTRIBUTORS.md) for contribution details and historical
-credit. Commit-linked badges preserve attribution when no GitHub profile is
-linked; they do not imply a verified account identity.
-
-Additional commit-author credit:
-[![Debian contributor badge](https://img.shields.io/badge/contributor-Debian-blue)](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/commit/8af035c7dedb1698bac0062833b913d068032985).
-This preserves an unmapped Git author label, not a verified additional person.
-
-## AVA Operator
-
-AVA Operator helps MSPs and operators manage AI voice across multiple Asterisk and FreePBX installations from one console. It builds on AVA Core while remaining a separate commercial product.
-
-[Explore the early-access preview →](https://operator.agent6789.com/?utm_source=github&utm_medium=readme&utm_campaign=ava_operator_preview&utm_content=core_readme)
-
-<a id="-community"></a>
-<a id="-support-this-project"></a>
-
-## Community and support
-
-[Discord](https://discord.gg/ysg8fphxUe) ·
-[Issues](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/issues) ·
-[Discussions](https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk/discussions)
-
-AVA Core is independently maintained. [GitHub Sponsors](https://github.com/sponsors/hkjarral)
-and [Ko-fi](https://ko-fi.com/asteriskaivoiceagent) support compatibility testing,
-maintenance, and release infrastructure.
-[Book a consultation](https://meetify.com/aava1) for dedicated help.
-
-<a id="star-history"></a>
-
-[Product Hunt](https://www.producthunt.com/products/ava-ai-voice-agent-for-asterisk) ·
-[Star history](https://www.star-history.com/?repos=hkjarral%2FAVA-AI-Voice-Agent-for-Asterisk&type=date&legend=top-left)
-
-<a id="-license"></a>
-
-## License
-
-AVA Core is MIT-licensed. See [LICENSE](LICENSE).
+See [migration boundaries](docs/CONVI_FLOW/MIGRATION.md),
+[contributing](CONTRIBUTING.md), [security](SECURITY.md), and the
+[attribution notice](NOTICE.md).

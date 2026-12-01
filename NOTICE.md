@@ -1,5 +1,7 @@
 # Convi-Flow attribution and adaptation notice
 
+**Developed By Ernest Manamela**
+
 Convi-Flow is derived from **AVA Core — AI Voice Agent for Asterisk**:
 
 - Upstream project: <https://github.com/hkjarral/AVA-AI-Voice-Agent-for-Asterisk>
@@ -15,21 +17,21 @@ claims endorsement by the upstream authors.
 
 ## Convi-Flow changes
 
-The `conviflow` package adds a FreeSWITCH/FusionPBX-oriented integration using
+The `conviflow` package provides a FreeSWITCH/FusionPBX-oriented integration using
 `mod_audio_fork`, VoiceStudio STT/TTS, and a separate OpenAI-compatible chat
-provider. Related examples, tests, packaging, and documentation identify the new
-adaptation without renaming established upstream runtime identifiers.
+provider. The current branch contains only standalone Convi-Flow source, tests,
+configuration, deployment assets, instructions, and legal/history records.
 
 ## Third-party module boundary
 
-`W1ck3dZA/mod_audio_fork` is **not vendored or redistributed** in this repository.
-No license file was found in the reviewed upstream module tree. Any future local
-build must use a separately reviewed and pinned source artifact, comply with the
-FreeSWITCH version constraints, and receive explicit deployment approval. The
-example configuration leaves `audio_fork_available` set to `false` until that
+No media-module source or binary is vendored or redistributed in this repository.
+Any local build must use a separately pinned, license-verified source artifact,
+comply with the target FreeSWITCH version constraints, and pass protocol review.
+The example configuration leaves `audio_fork_available` set to `false` until that
 validation is complete.
 
-Historical AVA documentation, links, screenshots, provider integrations, and
-Asterisk-specific instructions remain part of the inherited source tree. They
-are retained for reference and do not imply that those components have been
-rebranded, migrated, or qualified for the Convi-Flow FreeSWITCH deployment.
+The current source tree contains no inherited application documentation, images,
+provider integrations, or operating instructions. Those historical artifacts
+remain only in unchanged Git history for attribution and audit purposes. They are
+not Convi-Flow functionality, installation or deployment guidance, or evidence of
+current compatibility.

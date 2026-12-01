@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """mod_audio_fork WebSocket media session.
 
 The FreeSWITCH module sends L16 audio in binary frames and control/metadata as

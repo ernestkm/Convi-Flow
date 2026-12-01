@@ -1,9 +1,12 @@
 # FusionPBX and FreeSWITCH dialplan guidance
 
-> **File-only example.** The XML below is illustrative and has not been
-> live-qualified. Do not install it, replace the placeholder extension, enable
-> audio forking, or run a FreeSWITCH reload until the complete change has been
-> explicitly approved and validated.
+**Developed By Ernest Manamela**
+
+> **Example with limited target evidence.** Controlled checks supported the real
+> UUID metadata, mixed 16 kHz media, and endless-writer behavior below, but not a
+> completed conversation or production route. Do not install this example,
+> replace the placeholder extension, enable audio forking, or run a FreeSWITCH
+> reload until the complete change has been explicitly approved and validated.
 
 ## Connection contracts
 
@@ -37,21 +40,22 @@ start while it is `false`. Keep this fail-closed behavior until a validated
 `mod_audio_fork` is installed, loaded, and deliberately enabled in the local
 Convi-Flow configuration. Setting the flag does not install a module.
 
-Observed FreeSWITCH is `1.11.4`. The source reference under discussion is
-`W1ck3dZA/mod_audio_fork` at commit
-`0e10fb5663185e283ad5018dc06f7b0447d64a14`, but no license was found. **Do not
-vendor that source.** The pin is not a compatibility or redistribution approval.
-Any build, installation, or load requires explicit approval followed by
-validation against the actual FreeSWITCH installation.
+Observed FreeSWITCH is `1.11.4`. No media-module source or binary is vendored.
+Use a separately pinned, license-verified source revision and preserve its build,
+license, and protocol evidence. Any build, installation, or load requires explicit
+approval followed by validation against the actual FreeSWITCH installation.
 
 ## Example XML — do not apply
 
 The non-routable expression `^REPLACE_WITH_APPROVED_EXTENSION$` is intentional.
 Review the tenant context, destination ownership, answer behavior, and call
-cleanup before choosing any real extension or replacing the example `park`
-action. `api_on_answer` defers the fork command until answer. `${uuid}` is the
+cleanup before choosing any real extension or replacing the example writer.
+`api_on_answer` defers the fork command until answer. `${uuid}` is the
 FreeSWITCH channel UUID, and the XML-escaped metadata expands it into `callUuid`
-for call-specific cleanup.
+for call-specific cleanup. The pinned module raises `CF_BREAK` for `killAudio`;
+an ordinary `playback(silence_stream://...)` writer then returns and can fall
+through to an unintended hangup. Controlled checks used `endless_playback` to
+keep a writer available across that control message.
 
 Optional Basic Auth requires the pinned module's channel variables
 `MOD_AUDIO_BASIC_AUTH_USERNAME` and `MOD_AUDIO_BASIC_AUTH_PASSWORD` to match the
@@ -73,7 +77,7 @@ never put secret values in docs, YAML, or XML.
         -->
         <action application="set" data="api_on_answer=uuid_audio_fork ${uuid} start ws://127.0.0.1:8091/audio mixed 16000 conviflow {&quot;callUuid&quot;:&quot;${uuid}&quot;} true true 16000"/>
         <action application="answer"/>
-        <action application="park"/>
+        <action application="endless_playback" data="silence_stream://3600000,0"/>
       </condition>
     </extension>
   </context>
@@ -95,7 +99,11 @@ for its separate DNS, certificate, and approval prerequisites.
 
 1. Keep the snippet in documentation or another location outside FreeSWITCH's
    active dialplan include directories. Compare it with the actual FusionPBX
-   tenant/context and existing routes.
+   tenant/context and existing routes. Where the FusionPBX Lua XML handler binds
+   `dialplan`, a static include alone is not the served route: install the
+   reviewed route through FusionPBX's dialplan store and invalidate only that
+   controlled context's cache. Remove that route and its cache entry after the
+   controlled test.
 2. Confirm the approved extension, call ownership, loopback ESL restrictions,
    `/audio` listener, VoiceStudio routes, separate LLM configuration, and
    rollback plan. YAML must contain only environment variable names, not secrets.

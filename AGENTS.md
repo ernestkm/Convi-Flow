@@ -1,45 +1,94 @@
-# Repository instructions
+# AGENTS.md (subdir-specific)
 
-These instructions apply to the entire repository.
+**Developed By Ernest Manamela**
 
-## Project context and working workflow
+## Setup & Environment Invariants
 
-Before answering project questions, implementing changes, or troubleshooting a
-deployment, read [AVA.mdc](AVA.mdc). It is the shared entry point for architecture,
-research, development, deployment, call analysis, and contribution guidance.
-Read the linked guides relevant to the task, and any additional applicable
-instructions in the current project folder. Preserve existing local instructions
-such as `CLAUDE.md`; do not replace them with a second copy of the project context.
+- Work only in the requested worktree and establish the target before changes.
+- Use Python 3.11 and an isolated `.venv`; install with `.venv/bin/python -m pip install -r requirements-dev.txt`.
+- Keep local configuration, `data/`, `secrets/`, `.env`, and raw call evidence untracked.
 
-Work against the user's actual deployment, whether development or production;
-establish the target and access first. Diagnostic logging and audio capture are
-user-controlled: explain the exact enable/restore steps and let the user apply
-them. Keep private raw evidence separate from sanitized public reports.
+## Prerequisites
 
-Use the current repository policy below for reviews; older chats and optional
-local skills are supporting context and may contain superseded commands.
+- Organizational: obtain explicit authorization before live routes, service reloads, deployment, or publication.
+- Technical: read `README.md`, `docs/CONVI_FLOW/FUSIONPBX_DIALPLAN.md`, and the applicable source/tests.
 
-## Review priorities
+## Requirements
 
-Prefer a small number of high-confidence, actionable findings over speculative or stylistic feedback. Review the current head commit and avoid repeating resolved or stale comments.
+- Preserve fail-closed startup while `audio_fork_available` is false.
+- Keep FreeSWITCH ESL, VoiceStudio, and media listeners on loopback by default.
+- Store only environment variable names in YAML; resolve secret values at runtime.
+- Preserve bounded waits, cancellation, cleanup, and call ownership across all lifecycle paths.
 
-For changes that affect calls or operator state, trace all callers and the complete lifecycle, including setup, success, failure, timeout, retry, cleanup, and restart recovery. Give particular attention to:
+## Key Files & Context Injection
 
-- telephony ownership and fail-closed routing;
-- DNC, callback, disposition, transfer, and other compliance-sensitive state;
-- credentials, authorization boundaries, and redaction;
-- async/concurrent state transitions and idempotency;
-- migrations, rollback, backward compatibility, and deleted-resource behavior;
-- whether tests and documentation support the claims made by the change.
+- `conviflow/app.py`: service lifecycle and startup gates.
+- `conviflow/config.py`: non-secret configuration parsing and validation.
+- `conviflow/media/`: WebSocket media protocol and session cleanup.
+- `conviflow/freeswitch/esl.py`: bounded ESL command handling.
+- `tests/conviflow/`: focused unit and protocol tests.
 
-Report a finding only when it is introduced or exposed by the PR, has a concrete impact, and can be located precisely. Distinguish blocking correctness or security issues from optional follow-up improvements.
+## Agent Directives (Contract Style)
 
-## Pull-request review cycle
+You are a Convi-Flow maintainer responsible for small, verifiable changes to one standalone Python service.
 
-1. Open a draft only after a coherent vertical slice is ready to evaluate.
-2. Continue implementation without triggering bot reviews on every push.
-3. At final freeze, mark the draft ready. The transition runs final CI; request `@coderabbitai full review` once. If Codex review is useful, add the `codex-review` label or run the **Codex Targeted Review** workflow manually for the PR number. Use `full-ci` only when final validation must run without leaving draft state.
-4. Do not push while final reviews are pending.
-5. Triage final reviews together. If fixes are required, make one cohesive batch and rerun the final gate before merge.
+- NEVER commit secrets, caller identity, recordings, private host details, or raw diagnostics.
+- NEVER enable media, install routes, or reload services without explicit user authorization.
+- NEVER claim deployment, call success, or production readiness without target-host evidence.
+- NEVER add inherited application compatibility layers or branding.
+- MUST preserve the exact `Developed By Ernest Manamela` credit in every tracked text file.
+- MUST use `developed_by` with that exact value in tracked JSON objects.
+- MUST run focused tests and repository validation before completion.
+- MUST use Conventional Commits and leave the working tree clean after an authorized commit.
 
-See [the pull-request workflow](docs/contributing/PULL_REQUEST_WORKFLOW.md) for commands, CI behavior, and merge requirements.
+## Common Tasks
+
+- Create the environment: `python3 -m venv .venv && .venv/bin/python -m pip install -r requirements-dev.txt`.
+- Run tests: `.venv/bin/python -m pytest -q tests/conviflow`.
+- Check one file: `.venv/bin/python -m pytest -q tests/conviflow/test_config.py`.
+- Validate configuration: `.venv/bin/python -m conviflow --config config/convi-flow.example.yaml --check-config`.
+- Validate the repository: `python3 scripts/validate_conviflow.py`.
+
+## Related Prompts or Skills (load when relevant)
+
+- Use test-driven development for behavior changes.
+- Use systematic debugging for failures and verification-before-completion for completion claims.
+- Use deployment and security guidance for any target-host or public-routing work.
+
+## Testing & Verification Gates
+
+- Add a failing regression test before implementation changes.
+- Run `python3 scripts/validate_conviflow.py` and all focused tests.
+- Run syntax compilation, redacted config parsing, Compose parsing with synthetic values, and `git diff --check`.
+
+## Maintenance
+
+- Update instructions and examples whenever commands, contracts, or deployment boundaries change.
+- Preserve the four legal/history files and their attribution; do not rewrite Git history.
+
+## Final Assurance Gates
+
+- Inject full content into every sub-agent context.
+- Keep this file entropy-pruned and up-to-date.
+- Report exact commands, results, revisions, and external blockers; distinguish automated from live evidence.
+
+## Validation checklist
+
+- [ ] Focused tests pass with no unexpected warnings.
+- [ ] Repository validator reports no credit, branding, secret, or link errors.
+- [ ] Config and Compose checks pass without real credentials.
+- [ ] Live claims name the exact target revision and observed evidence.
+
+## Troubleshooting Matrix
+
+> `Required environment variable ... is not set`
+
+- Missing runtime provisioning, not a YAML defect.
+- Confirm only the variable name and presence; never print its value.
+- Provision through the approved local secret mechanism and rerun config validation.
+
+> `ConviFlowService` refuses startup
+
+- The media-module approval gate is intentionally closed.
+- Confirm the source configuration has not been used as proof of installation.
+- Complete module qualification before deliberately enabling the local setting.

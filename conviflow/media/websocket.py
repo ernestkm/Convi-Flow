@@ -1,3 +1,4 @@
+# Developed By Ernest Manamela
 """Minimal RFC 6455 WebSocket server support for mod_audio_fork.
 
 This intentionally avoids third-party WebSocket packages so the Convi-Flow
