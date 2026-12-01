@@ -20,7 +20,7 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
-      - name: Validate repository
+      - name: Validate repository and local Markdown links
         run: python scripts/validate_conviflow.py
       - name: Run focused tests
         run: python -m pytest -q tests/conviflow

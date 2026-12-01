@@ -30,7 +30,8 @@ comply with the target FreeSWITCH version constraints, and pass protocol review.
 The example configuration leaves `audio_fork_available` set to `false` until that
 validation is complete.
 
-Historical application documentation, images, provider integrations, and
-instructions have been removed from the current branch. They remain available in
-unchanged Git history for attribution and audit purposes; they are not Convi-Flow
-functionality or deployment guidance.
+The current source tree contains no inherited application documentation, images,
+provider integrations, or operating instructions. Those historical artifacts
+remain only in unchanged Git history for attribution and audit purposes. They are
+not Convi-Flow functionality, installation or deployment guidance, or evidence of
+current compatibility.

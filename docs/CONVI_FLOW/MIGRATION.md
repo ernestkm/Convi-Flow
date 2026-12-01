@@ -49,3 +49,8 @@ requirements.
    concurrent calls, and restart recovery.
 5. Record which checks were executed and which external prerequisites remain.
    Automated tests alone do not establish migration or production readiness.
+
+Use the [deployment and rollback runbook](DEPLOYMENT.md) for secret provisioning,
+local verification, staged runtime and public-route review, restoration order,
+and evidence boundaries. No live migration or rollback action is authorized by
+these documents.
