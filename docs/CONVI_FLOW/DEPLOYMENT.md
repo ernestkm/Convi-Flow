@@ -2,10 +2,10 @@
 
 **Developed By Ernest Manamela**
 
-> **Source-only runbook.** Nothing in this document authorizes a live change.
-> Obtain explicit approval before installing a module or route, starting or
-> reloading a service, changing DNS or certificates, exposing public media, or
-> placing a call. The repository examples perform none of those actions.
+> **Runbook and limited target evidence.** Nothing in this document authorizes a
+> live change. Obtain explicit approval before installing a module or route,
+> starting or reloading a service, changing DNS or certificates, exposing public
+> media, or placing a call. The repository examples perform none of those actions.
 
 ## Current limits and external prerequisites
 
@@ -116,6 +116,61 @@ before substituting another topology.
 5. Verify the intended revision, loopback-only ESL/media/provider connections,
    bounded startup, and credential-free logs. A running process or open port is
    not evidence of a successful call.
+
+## 3a. Limited target-host installation evidence — 2026-12-01
+
+One explicitly authorized installation used Convi-Flow source revision
+`3d189a82f73fe57ed0bf6e9a91cf37bef0697662` and the MIT-licensed
+`mindigest/mod_audio_fork` source revision
+`52c842e944e1b3dbc6bdba328b5d74e173e613db`. The artifact was
+`/root/convi-flow-build/artifacts/mod_audio_fork.so`, SHA-256
+`dae67c99f730fe6ddaad3cee7aab98e490436feb2b222980c7afbd18beb428b9`.
+Build, license, protocol, and SBOM evidence is under `/root/convi-flow-build`.
+The installed artifact at `/usr/lib/freeswitch/mod/mod_audio_fork.so` had the same
+hash. Exactly one `mod_audio_fork` entry was added to the active module list.
+
+The pre-change private backup is
+`/root/convi-flow-backups/20261201T055413Z-task4`; its `RESTORE.md` records the
+observed rollback behavior and recovery commands. Backup checksums passed. Nginx,
+the FreeSWITCH dialplan, and the reviewed service files matched that backup after
+installation; no public route, DNS, certificate, or dialplan change was made.
+
+FreeSWITCH `1.11.4` loaded the module through ESL without an initial full service
+restart. `module_exists mod_audio_fork` returned `true`, and `audio_fork_version`
+returned module version `0.3.0` with subprotocol `audio.drachtio.org`. Only then
+was the ignored local `audio_fork_available` set to `true`; the tracked example
+remains `false`.
+
+The canonical Compose path built image
+`sha256:14ec42e065c3b2e83514ca34103c6425e8aee09870e52fc327c48f0dcef1d06a`.
+Only the three required secret values were provisioned from existing local stores;
+optional media authentication remained unset. Compose round-trip comparisons
+confirmed that the values matched their sources without printing them. The ignored
+`.env` remained mode `0600`. The non-secret, root-owned local YAML required group
+`10001` and mode `0640` so the non-root container could read its bind mount.
+
+The container used host networking with no published ports and listened only on
+`127.0.0.1:8091`. ESL and VoiceStudio remained on their loopback addresses. A
+bounded Docker stop sent SIGTERM and exited with code `0` in under one second;
+the media port was closed. A later direct `docker start` returned a running
+container and the same loopback listener.
+
+**Rollback limitation:** the live rollback drill was not clean. The module unload
+returned success and `module_exists` briefly returned `false`, but FreeSWITCH
+exited with `SIGSEGV` about 25 seconds later and systemd restarted it. The restart
+raced the file restoration and retained the previously installed module inode.
+The original module list was restored byte-for-byte, but the prior unloaded
+runtime state was not achieved. The accepted configuration and Convi-Flow runtime
+were restored and left running. Do not repeat live unload on this host. A future
+rollback needs a separately approved controlled FreeSWITCH maintenance stop/start
+and fresh verification; that procedure remains untested. The running process's
+mapped module inode and the replacement on-disk inode differ, but both contain
+the exact approved bytes above.
+
+This evidence does not qualify a call or production deployment. No controlled
+call route was installed, and no STT, chat-LLM, TTS, two-way media, hangup cleanup,
+concurrency, provider-failure, public WSS, or active-call shutdown test was run.
+Credential presence and a loopback listener are not provider or call success.
 
 ## 4. Qualify a controlled call path after approval
 
