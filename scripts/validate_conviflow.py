@@ -14,7 +14,16 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 CREDIT = "Developed By Ernest Manamela"
 BRANDING_EXCEPTIONS = frozenset(
-    {"LICENSE", "NOTICE.md", "CONTRIBUTORS.md", "CHANGELOG.md"}
+    {
+        "LICENSE",
+        "NOTICE.md",
+        "CONTRIBUTORS.md",
+        "CHANGELOG.md",
+        # Owner-approved upstream-alignment planning document (2026-12-01):
+        # it must name inherited components precisely to compare them with
+        # Convi-Flow. Credit, secret, and link checks still apply.
+        "docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md",
+    }
 )
 LINK_EXCEPTIONS = frozenset({"CONTRIBUTORS.md", "CHANGELOG.md"})
 MAX_REPORTED_ERRORS = 200

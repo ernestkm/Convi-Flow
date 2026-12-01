@@ -49,7 +49,7 @@ AI voice agent that:
 
 Typical uses include after-hours call answering, appointment or order intake,
 information lookup, and call triage that hands off to a human. Convi-Flow does
-not include a call-center UI, CRM, or contact database; it is the voice
+not include a call-center CRM or contact database; it is the voice
 conversation layer that a PBX operator connects to their existing systems.
 
 ## Architecture at a glance
@@ -110,6 +110,16 @@ conversation completed. No production-readiness or successful-conversation
 claim is implied. The source example keeps `audio_fork_available` as `false`;
 a private runtime may enable it only after a pinned, license-verified media
 module is installed and validated on the target.
+
+## Roadmap
+
+An operator **Admin UI** (login, dashboard, configuration, logs, call activity)
+is planned per the project owner's 2026-12-01 decision, by porting and
+rebranding the inherited upstream console against Convi-Flow's own engine and
+configuration. Until it ships, the service is headless and configuration is
+file-based. The full menu of upstream features under consideration, with
+effort estimates, is in the
+[upstream feature gap analysis](docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md).
 
 ## Repository layout
 

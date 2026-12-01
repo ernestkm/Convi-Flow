@@ -34,8 +34,10 @@ Manamela**.
 ## Non-goals and anti-goals
 
 - No inherited PBX compatibility layer or inherited application runtime identifiers.
-- No inherited Admin UI, provider catalog, campaign system, or legacy documentation
-  presented as Convi-Flow functionality.
+- ~~No inherited Admin UI, provider catalog, campaign system, or legacy documentation
+  presented as Convi-Flow functionality.~~ Superseded on 2026-12-01 by the project
+  owner; see the addendum below. Inherited-branded UI code still may not be
+  presented as-is: any Admin UI port must present a single Convi-Flow identity.
 - No rewrite of Git history and no removal of required MIT attribution.
 - No vendoring or redistribution of third-party code whose license cannot be
   verified.
@@ -128,6 +130,38 @@ proceeding.
   four legal/history files and historical Git objects.
 - GitHub metadata shows Convi-Flow and Developed By Ernest Manamela.
 - The complete local verification suite passes before and after the clean-up.
+
+## Addendum — 2026-12-01: upstream alignment decision
+
+The original phase above is complete (Tasks 1–7 delivered and published at
+`main` commit `ccec0a9f`). On 2026-12-01 the project owner made three decisions
+that extend this design:
+
+1. **Full Admin UI port (chosen).** Convi-Flow gains an operator Admin UI by
+   porting the upstream React + FastAPI console, rebranded to a single
+   Convi-Flow identity and wired to Convi-Flow's actual configuration and
+   FreeSWITCH integration. Staging follows dependencies: pages whose backend
+   capabilities do not exist in the Convi-Flow engine yet are ported when those
+   capabilities are built, not before.
+2. **The "No inherited Admin UI" non-goal is superseded.** The remainder of the
+   non-goals still stands, in particular: no inherited branding anywhere in the
+   shipped product, no secrets in Git or logs, no unlicensed third-party code,
+   and no production-readiness claims without target evidence.
+3. **Everything else from upstream is chosen item by item.** A written gap
+   analysis with per-area effort estimates is the input to that choice; see
+   `2026-12-01-upstream-feature-gap-analysis.md` beside this document.
+
+Consequences for this specification:
+
+- The standalone-identity requirement is unchanged: a ported UI must read as
+  Convi-Flow only (no inherited product names, imagery, or instructions).
+- The security invariants are unchanged: the UI binds loopback by default, any
+  public exposure goes through the reviewed authenticated proxy path, secrets
+  remain environment-variable names, and destructive container/rollback actions
+  keep explicit approval gates.
+- The gap analysis is a planning document, not evidence of implementation; each
+  area it lists needs its own tests, review, and gated delivery.
+
 - Live completion is claimed only for stages actually executed and verified;
   licensing, DNS access, provider credentials, or missing host dependencies must
   be reported as concrete blockers rather than simulated.
