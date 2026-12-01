@@ -119,21 +119,21 @@ before substituting another topology.
 
 ## 3a. Limited target-host installation evidence — 2026-12-01
 
+**Task 4 status: blocked/incomplete pending independent re-review.**
+
 One explicitly authorized installation used Convi-Flow source revision
 `3d189a82f73fe57ed0bf6e9a91cf37bef0697662` and the MIT-licensed
 `mindigest/mod_audio_fork` source revision
-`52c842e944e1b3dbc6bdba328b5d74e173e613db`. The artifact was
-`/root/convi-flow-build/artifacts/mod_audio_fork.so`, SHA-256
+`52c842e944e1b3dbc6bdba328b5d74e173e613db`. The pinned artifact SHA-256 was
 `dae67c99f730fe6ddaad3cee7aab98e490436feb2b222980c7afbd18beb428b9`.
-Build, license, protocol, and SBOM evidence is under `/root/convi-flow-build`.
-The installed artifact at `/usr/lib/freeswitch/mod/mod_audio_fork.so` had the same
-hash. Exactly one `mod_audio_fork` entry was added to the active module list.
+The installed artifact had the same hash, and exactly one `mod_audio_fork` entry
+was added to the active module list. Build, license, protocol, SBOM, and backup
+paths remain in private evidence outside Git.
 
-The pre-change private backup is
-`/root/convi-flow-backups/20261201T055413Z-task4`; its `RESTORE.md` records the
-observed rollback behavior and recovery commands. Backup checksums passed. Nginx,
-the FreeSWITCH dialplan, and the reviewed service files matched that backup after
-installation; no public route, DNS, certificate, or dialplan change was made.
+The private pre-change backup and executable restoration runbook are also retained
+outside Git. Backup checksums passed. Nginx, the FreeSWITCH dialplan, and the
+reviewed service files matched that backup after installation; no public route,
+DNS, certificate, or dialplan change was made.
 
 FreeSWITCH `1.11.4` loaded the module through ESL without an initial full service
 restart. `module_exists mod_audio_fork` returned `true`, and `audio_fork_version`
@@ -155,17 +155,19 @@ bounded Docker stop sent SIGTERM and exited with code `0` in under one second;
 the media port was closed. A later direct `docker start` returned a running
 container and the same loopback listener.
 
-**Rollback limitation:** the live rollback drill was not clean. The module unload
-returned success and `module_exists` briefly returned `false`, but FreeSWITCH
-exited with `SIGSEGV` about 25 seconds later and systemd restarted it. The restart
-raced the file restoration and retained the previously installed module inode.
-The original module list was restored byte-for-byte, but the prior unloaded
-runtime state was not achieved. The accepted configuration and Convi-Flow runtime
-were restored and left running. Do not repeat live unload on this host. A future
-rollback needs a separately approved controlled FreeSWITCH maintenance stop/start
-and fresh verification; that procedure remains untested. The running process's
-mapped module inode and the replacement on-disk inode differ, but both contain
-the exact approved bytes above.
+**Controlled rollback verification:** the initial live-unload drill failed.
+FreeSWITCH exited with `SIGSEGV` shortly after the unload and systemd restarted
+it, leaving a deleted module inode mapped. Live unload must not be repeated. In a
+separately approved maintenance window, aggregate call and channel counts were
+zero before every stop. A controlled FreeSWITCH stop/start then restored the exact
+prior module list and proved the module binary, mapping, Convi-Flow runtime, and
+media listener absent. A second controlled stop/start restored the accepted state
+and proved the current installed inode was mapped with the pinned hash. No new
+crash or automatic restart occurred; the restart counter reset to zero on clean
+manual start and remained zero. Bounded Convi-Flow SIGTERM/restart and
+loopback-only listening also passed. The executable safety gates and exact private
+evidence remain outside Git. No module source patch was made because this
+controlled-stop evidence does not establish a specific source defect.
 
 This evidence does not qualify a call or production deployment. No controlled
 call route was installed, and no STT, chat-LLM, TTS, two-way media, hangup cleanup,
