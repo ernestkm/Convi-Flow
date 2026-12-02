@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from convi_ui.auth import LoginThrottle
-from convi_ui.config_store import ConfigStore
+from convi_ui.config_store import MAX_CONFIG_BYTES, ConfigStore
 from convi_ui.engine import EngineUnavailable
 from convi_ui.main import _resolve_static, create_app
 from convi_ui.settings import UiSettings
@@ -336,6 +336,16 @@ def test_config_apply_requires_non_empty_yaml(tmp_path: Path) -> None:
         assert client.post("/admin/config/apply", json={"yaml": ""}).status_code == 422
 
 
+def test_config_apply_rejects_oversized_yaml_before_engine(tmp_path: Path) -> None:
+    client, fake, _ = build_client(tmp_path)
+    with client:
+        login(client)
+        oversized = "x" * (MAX_CONFIG_BYTES + 1)
+        response = client.post("/admin/config/apply", json={"yaml": oversized})
+        assert response.status_code == 422
+        assert fake.calls == []
+
+
 def test_static_assets_and_spa_fallback(tmp_path: Path) -> None:
     settings = make_settings(tmp_path)
     dist = settings.frontend_dist
@@ -379,6 +389,17 @@ def test_security_headers_are_applied(tmp_path: Path) -> None:
         assert response.headers["x-frame-options"] == "DENY"
         assert response.headers["referrer-policy"] == "no-referrer"
         assert response.headers["cache-control"] == "no-store"
+
+
+def test_content_security_policy_header(tmp_path: Path) -> None:
+    client, _, _ = build_client(tmp_path)
+    with client:
+        response = client.get("/auth/session")
+        csp = response.headers["content-security-policy"]
+        assert "default-src 'self'" in csp
+        assert "script-src 'self'" in csp
+        assert "frame-ancestors 'none'" in csp
+        assert "object-src 'none'" in csp
 
 
 def test_resolve_static_blocks_traversal(tmp_path: Path) -> None:

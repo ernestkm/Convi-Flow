@@ -41,6 +41,21 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
+    # The console is a self-contained SPA: no external origins are loaded, so
+    # the policy is strict. Styles allow 'unsafe-inline' because React writes
+    # style attributes at runtime.
+    "Content-Security-Policy": (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "font-src 'self'; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'none'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self'"
+    ),
 }
 
 MISSING_FRONTEND_HTML = """<!doctype html>
@@ -61,7 +76,9 @@ class LoginPayload(BaseModel):
 
 
 class ConfigApplyPayload(BaseModel):
-    yaml: str = Field(min_length=1)
+    # Bounded before the payload is forwarded to the engine, which enforces the
+    # same cap on its side.
+    yaml: str = Field(min_length=1, max_length=MAX_CONFIG_BYTES)
 
 
 def _client_key(request: Request) -> str:

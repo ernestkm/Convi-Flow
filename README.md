@@ -135,7 +135,11 @@ features under consideration, with effort estimates, is in the
 
 - `conviflow/` — service, configuration, ESL, media, and provider implementation.
 - `tests/conviflow/` — isolated tests using synthetic data and local fakes.
-- `admin_ui/frontend/` — Admin UI frontend scaffold (Vite, React, TypeScript, Vitest).
+- `admin_ui/frontend/` — Admin UI frontend (Vite, React, TypeScript, Vitest).
+- `admin_ui/backend/` — Admin UI backend (`convi_ui`): serves the built
+  console, signs session cookies, proxies the allowlisted admin API, and owns
+  the configuration write path. See the
+  [Admin UI security review](docs/CONVI_FLOW/ADMIN_UI_SECURITY.md).
 - `config/convi-flow.example.yaml` — non-secret source configuration.
 - `deploy/nginx/convi-flow.conf` — commented public WSS example.
 - `docs/CONVI_FLOW/` — dialplan, deployment, rollback, and migration guidance.
