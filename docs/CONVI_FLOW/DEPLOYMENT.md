@@ -415,6 +415,40 @@ Restart behavior and boundaries:
   `service.admin_enabled: false` and restart the service through the normal
   approved process.
 
+### 7a. Operator console service
+
+`admin_ui/` holds the optional operator console: a Vite/React frontend served by
+a FastAPI backend (`convi_ui`). It is a separate Compose service under the
+`admin-ui` profile, so the default deployment is unchanged.
+
+```bash
+docker compose --profile admin-ui build convi-ui
+docker compose --profile admin-ui up -d convi-ui
+```
+
+- The backend listens on `127.0.0.1:3003` by default. A non-loopback bind is
+  refused unless `CONVIFLOW_UI_ALLOW_REMOTE=1` is set; do not set it without a
+  separately reviewed authenticated proxy in front of the console.
+- Sign-in uses `CONVIFLOW_ADMIN_USER` / `CONVIFLOW_ADMIN_PASSWORD`, the same
+  credentials as the engine admin API. Provision both before starting the
+  service; it exits with status `2` when either is missing.
+- `CONVIFLOW_UI_SESSION_SECRET` signs the session cookie. When it is empty the
+  backend generates an ephemeral key at startup, so a container restart signs
+  operators out.
+- The backend reaches the engine admin API at `CONVIFLOW_ADMIN_API_URL`
+  (`http://127.0.0.1:8090` by default). The engine admin listener must be
+  enabled and reachable for status, logs, validation, and restart.
+- The Compose service mounts the repository `config/` directory read-write,
+  because applying a configuration uses a temporary file plus an atomic rename;
+  a single-file mount cannot be replaced atomically. The engine keeps its own
+  read-only single-file mount.
+- Applying a configuration validates it through the engine, writes the file
+  atomically, then calls `POST /admin/restart`. The console asks for
+  confirmation first because the restart drops active calls.
+- The console is not exposed by the public media vhost; only `/audio` is
+  published there. Local access is through `http://127.0.0.1:3003` or an SSH
+  tunnel.
+
 ## Evidence boundary
 
 Report exact commands, source revision, target revision, and observed results.

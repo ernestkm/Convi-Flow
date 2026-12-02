@@ -15,4 +15,7 @@ secrets
 logs
 docs
 tests
+admin_ui/frontend/node_modules
+admin_ui/frontend/dist
+admin_ui/frontend/coverage
 *.log

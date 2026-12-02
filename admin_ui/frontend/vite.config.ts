@@ -3,7 +3,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // The admin UI is built to static assets and served by the Convi-Flow UI
-// backend (Task 3). In development, API calls are proxied to that backend.
+// backend, which also authenticates the operator and proxies the allowlisted
+// engine admin API. In development, Vite proxies those routes to that backend.
 export default defineConfig({
     plugins: [react()],
     test: {
@@ -14,7 +15,11 @@ export default defineConfig({
     server: {
         proxy: {
             '/admin': {
-                target: 'http://127.0.0.1:8090',
+                target: 'http://127.0.0.1:3003',
+                changeOrigin: true,
+            },
+            '/auth': {
+                target: 'http://127.0.0.1:3003',
                 changeOrigin: true,
             },
         },

@@ -1,0 +1,11 @@
+# Developed By Ernest Manamela
+# Backend dependency set for the Convi-Flow Admin UI service image.
+#
+# The engine image stays lean and installs only the repository root
+# requirements.txt; these packages are installed only for the UI service and
+# for its tests.
+
+fastapi==0.165.0
+httpx==0.29.0
+itsdangerous==2.2.0
+uvicorn==0.55.0

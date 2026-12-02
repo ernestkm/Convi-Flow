@@ -23,9 +23,9 @@ jobs:
       - name: Validate repository and local Markdown links
         run: python scripts/validate_conviflow.py
       - name: Run focused tests
-        run: python -m pytest -q tests/conviflow
+        run: python -m pytest -q tests/conviflow tests/admin_ui
       - name: Compile Python sources
-        run: python -m compileall -q conviflow main.py scripts/validate_conviflow.py
+        run: python -m compileall -q conviflow admin_ui/backend/convi_ui main.py scripts/validate_conviflow.py
       - name: Validate source configuration
         run: python -m conviflow --config config/convi-flow.example.yaml --check-config
       - name: Validate Compose configuration

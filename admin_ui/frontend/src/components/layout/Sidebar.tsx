@@ -1,9 +1,13 @@
 // Developed By Ernest Manamela
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, LogOut } from 'lucide-react';
+import { LayoutDashboard, LogOut, ScrollText, Settings2 } from 'lucide-react';
 import { useAuth } from '../../auth';
 
-const NAV_ITEMS = [{ to: '/', label: 'Dashboard', icon: LayoutDashboard }];
+const NAV_ITEMS = [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/config', label: 'Configuration', icon: Settings2 },
+    { to: '/logs', label: 'Logs', icon: ScrollText },
+];
 
 export default function Sidebar() {
     const { user, logout } = useAuth();

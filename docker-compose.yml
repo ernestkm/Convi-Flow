@@ -32,3 +32,39 @@ services:
     command:
       - --config
       - /app/config/convi-flow.yaml
+
+  # Optional operator console. It is not part of the default deployment: start
+  # it only after provisioning admin credentials and reviewing access.
+  #   docker compose --profile admin-ui up -d convi-ui
+  # The config directory is mounted read-write because the UI backend performs
+  # an atomic replace (temporary file + rename), which cannot target a
+  # single-file mount.
+  convi-ui:
+    build:
+      context: .
+      dockerfile: admin_ui/Dockerfile
+    image: conviflow-ui:0.1.0
+    container_name: conviflow-ui
+    profiles:
+      - admin-ui
+    restart: unless-stopped
+    # The engine admin API and media listener stay on host loopback; host
+    # networking keeps that contract without publishing a proxy port.
+    network_mode: host
+    environment:
+      CONVIFLOW_ADMIN_USER: "${CONVIFLOW_ADMIN_USER:-}"
+      CONVIFLOW_ADMIN_PASSWORD: "${CONVIFLOW_ADMIN_PASSWORD:-}"
+      CONVIFLOW_ADMIN_API_URL: "http://127.0.0.1:8090"
+      CONVIFLOW_UI_HOST: "127.0.0.1"
+      CONVIFLOW_UI_PORT: "3003"
+      CONVIFLOW_CONFIG_PATH: /app/config/convi-flow.local.yaml
+      CONVIFLOW_UI_SESSION_SECRET: "${CONVIFLOW_UI_SESSION_SECRET:-}"
+    volumes:
+      - ./config:/app/config
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
