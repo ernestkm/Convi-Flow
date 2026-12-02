@@ -81,3 +81,10 @@ conversation:
   energy_threshold: 1800
   provider_failure_message: >-
     I'm having trouble connecting to my speech service. Please try again later.
+  # No-input watchdog: if the caller stays silent this long after the agent
+  # finishes speaking, the reprompt is played; after no_input_max_prompts
+  # consecutive silent windows the call is ended so dead calls cannot linger.
+  # Set no_input_max_prompts: 0 to disable the watchdog entirely.
+  no_input_timeout_sec: 20.0
+  no_input_max_prompts: 2
+  no_input_reprompt: Are you still there?

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from conviflow.config import ConversationConfig, FreeSWITCHConfig
 from conviflow.conversation import CallSession
 
 CALL_UUID = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
+LOUD_AUDIO = b"\x00\x7f" * 8000  # well above the energy threshold
 
 
 class FakeMedia:
@@ -40,11 +42,22 @@ class FakeMedia:
 
 
 class FakeSpeech:
+    def __init__(self, transcript: str = "goodbye") -> None:
+        self.transcript = transcript
+
     def transcribe(self, _pcm: bytes, _sample_rate: int) -> SimpleNamespace:
-        return SimpleNamespace(text="goodbye")
+        return SimpleNamespace(text=self.transcript)
 
     def synthesize(self, _text: str, target_rate: int = 16000) -> bytes:
         return b"\x01\x00" * target_rate
+
+
+class FakeLLM:
+    def __init__(self, reply: str = "Here is some help.") -> None:
+        self.reply = reply
+
+    def complete(self, _messages: list) -> str:
+        return self.reply
 
 
 class FakeESL:
@@ -164,6 +177,116 @@ class CallSessionTests(unittest.TestCase):
             session.handle_idle()
         self.assertEqual(media.disconnects, ["goodbye-timeout"])
         self.assertEqual(esl.hangups, [CALL_UUID])
+
+
+class NoInputWatchdogTests(unittest.TestCase):
+    """The watchdog reprompts silent callers and ends truly stuck calls."""
+
+    def _expired(self, session: CallSession) -> None:
+        session._input_deadline = time.monotonic() - 0.1
+
+    def test_no_input_within_window_does_not_reprompt(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        played = len(media.played)
+        session.handle_idle()
+        self.assertEqual(len(media.played), played)
+        self.assertEqual(session._no_input_count, 0)
+
+    def test_no_input_timeout_triggers_reprompt(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        played = len(media.played)
+        self._expired(session)
+        session.handle_idle()
+        self.assertEqual(len(media.played), played + 1)
+        self.assertEqual(session._no_input_count, 1)
+        self.assertIsNotNone(session._input_deadline)
+        self.assertGreater(session._input_deadline, time.monotonic())
+        self.assertEqual(media.disconnects, [])
+
+    def test_no_input_reprompts_are_bounded_then_call_ends(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        esl = FakeESL()
+        with patch("conviflow.conversation.ESLClient", return_value=esl):
+            for expected_count in (1, 2):
+                self._expired(session)
+                session.handle_idle()
+                self.assertEqual(session._no_input_count, expected_count)
+                self.assertEqual(media.disconnects, [])
+            self._expired(session)
+            session.handle_idle()
+        self.assertEqual(media.disconnects, ["no-input"])
+        self.assertEqual(esl.hangups, [CALL_UUID])
+        self.assertTrue(esl.closed)
+
+    def test_caller_speech_resets_no_input_window(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        session._playback_until = 0.0  # greeting playout has finished
+        self._expired(session)
+        session.handle_audio(b"\x00\x7f" * 320)
+        self.assertGreater(session._input_deadline, time.monotonic())
+        session.handle_idle()
+        self.assertEqual(session._no_input_count, 0)
+        self.assertEqual(media.disconnects, [])
+
+    def test_completed_utterance_resets_no_input_count(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        session._no_input_count = 2
+        session.speech = FakeSpeech(transcript="what can you do")
+        session.llm = FakeLLM()
+        session._buffer.extend(LOUD_AUDIO)
+        session._last_audio_at = time.monotonic() - 1.0
+        session.handle_idle()
+        self.assertEqual(session._no_input_count, 0)
+        self.assertEqual(media.disconnects, [])
+
+    def test_no_input_watchdog_can_be_disabled(self) -> None:
+        media = FakeMedia()
+        session = CallSession(
+            config=ConversationConfig(no_input_max_prompts=0),
+            freeswitch=FreeSWITCHConfig(),
+            speech=FakeSpeech(),
+            llm=object(),
+            media=media,
+            call_uuid=CALL_UUID,
+        )
+        session.start()
+        played = len(media.played)
+        self._expired(session)
+        session.handle_idle()
+        self.assertEqual(len(media.played), played)
+        self.assertEqual(session._no_input_count, 0)
+        self.assertEqual(media.disconnects, [])
+
+    def test_no_input_reprompt_clears_partial_buffer(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        session._buffer.extend(b"\x00\x7f" * 100)  # below min_speech_bytes
+        self._expired(session)
+        session.handle_idle()
+        self.assertEqual(len(session._buffer), 0)
+        self.assertEqual(session._no_input_count, 1)
+
+    def test_no_input_watchdog_is_silent_during_finalization(self) -> None:
+        media = FakeMedia()
+        session = make_session(media)
+        session.start()
+        session._finalizing = True
+        session._final_playout_deadline = time.monotonic() + 60.0
+        self._expired(session)
+        session.handle_idle()
+        self.assertEqual(session._no_input_count, 0)
+        self.assertEqual(media.disconnects, [])
 
 
 if __name__ == "__main__":

@@ -24,7 +24,8 @@ Convi-Flow then runs a continuous loop for the life of that call:
 5. **Speaks** — synthesizes the reply to PCM audio with a text-to-speech
    engine and streams it back to FreeSWITCH in 100 ms binary frames.
 6. **Repeats** until the caller says a hangup phrase, the peer disconnects, or
-   the service shuts down.
+   the service shuts down. A no-input watchdog reprompts callers who go silent
+   and ends the call after repeated silence, so dead calls cannot linger.
 
 The entire exchange stays on one half-duplex WebSocket per call: caller audio
 flows up, agent audio flows down, and control messages (`killAudio`, `mark`,
