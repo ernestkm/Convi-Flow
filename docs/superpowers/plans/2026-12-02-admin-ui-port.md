@@ -92,3 +92,12 @@ synthetic values, `git diff --check`, independent review before merge.
   `admin-ui` job (typecheck, test, production build). Inherited pages with no
   Convi-Flow backend are not ported. Assets are not served yet; Task 3 hosts
   them.
+- **Task 3 (2026-12-02):** merged as `7b0540cc` (PR #20) — `convi_ui` FastAPI
+  backend under `admin_ui/backend` serves the built frontend with signed
+  cookie sessions against the admin credentials, proxies only allowlisted
+  engine admin paths with credentials injected server-side, and applies
+  configuration through the engine (validate → bounded atomic replace →
+  controlled restart). Frontend moves to cookie sessions and gains config and
+  logs pages. Optional `admin-ui` Compose profile service on loopback 3003
+  (read-only root, `cap_drop: ALL`); repository config directory mounted
+  read-write for atomic rename. 46 backend tests; full suite 132 + 14 subtests.
