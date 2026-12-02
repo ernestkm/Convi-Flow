@@ -80,3 +80,15 @@ UI-second, with tests at both layers.
 Focused tests (`tests/conviflow`), UI tests where applicable,
 `scripts/validate_conviflow.py`, compileall, config and Compose checks with
 synthetic values, `git diff --check`, independent review before merge.
+
+## Delivery log
+
+- **Task 1 (2026-12-02):** merged as `0b33414a` (PR #18) — authenticated
+  operator admin API, fail-closed, 26 focused tests.
+- **Task 2 (2026-12-02):** `admin_ui/frontend` scaffold committed: Vite/React 19/
+  TypeScript shell with Convi-Flow identity, Basic-Auth login against
+  `/admin/health`, dashboard (service card, active calls, provider health,
+  10 s auto-refresh), theme toggle, skip link, four Vitest cases, and a CI
+  `admin-ui` job (typecheck, test, production build). Inherited pages with no
+  Convi-Flow backend are not ported. Assets are not served yet; Task 3 hosts
+  them.

@@ -121,15 +121,19 @@ disabled by default and documented in the
 An operator **Admin UI** (login, dashboard, configuration, logs, call activity)
 is planned per the project owner's 2026-12-01 decision, by porting and
 rebranding the inherited upstream console against Convi-Flow's own engine and
-configuration. Until it ships, the service is headless and configuration is
-file-based. The full menu of upstream features under consideration, with
-effort estimates, is in the
+configuration. The frontend scaffold now lives in `admin_ui/frontend`: a
+Convi-Flow-identity shell with login and a dashboard reading the admin API,
+covered by Vitest in CI. It is not served yet; the UI backend that hosts these
+assets and writes configuration is the next step, so the service stays
+headless and configuration file-based until then. The full menu of upstream
+features under consideration, with effort estimates, is in the
 [upstream feature gap analysis](docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md).
 
 ## Repository layout
 
 - `conviflow/` — service, configuration, ESL, media, and provider implementation.
 - `tests/conviflow/` — isolated tests using synthetic data and local fakes.
+- `admin_ui/frontend/` — Admin UI frontend scaffold (Vite, React, TypeScript, Vitest).
 - `config/convi-flow.example.yaml` — non-secret source configuration.
 - `deploy/nginx/convi-flow.conf` — commented public WSS example.
 - `docs/CONVI_FLOW/` — dialplan, deployment, rollback, and migration guidance.
