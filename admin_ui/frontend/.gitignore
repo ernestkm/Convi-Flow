@@ -1,0 +1,6 @@
+# Developed By Ernest Manamela
+node_modules/
+dist/
+coverage/
+*.local
+.DS_Store

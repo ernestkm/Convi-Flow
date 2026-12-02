@@ -26,6 +26,10 @@ BRANDING_EXCEPTIONS = frozenset(
     }
 )
 LINK_EXCEPTIONS = frozenset({"CONTRIBUTORS.md", "CHANGELOG.md"})
+# npm rewrites this file on every install and drops unknown top-level keys, so
+# a developed_by entry cannot survive there. Credit for the frontend is carried
+# by admin_ui/frontend/package.json; secret and branding scans still run here.
+JSON_CREDIT_EXCEPTIONS = frozenset({"admin_ui/frontend/package-lock.json"})
 MAX_REPORTED_ERRORS = 200
 
 # Split literals keep the validator's own source compliant with the scan.
@@ -162,13 +166,16 @@ def validate() -> tuple[list[str], int, int, int]:
 
         text_count += 1
         if path.suffix.lower() == ".json":
-            try:
-                document = json.loads(text)
-            except json.JSONDecodeError as exc:
-                errors.append(f"{relative}: invalid JSON: {exc}")
+            if relative in JSON_CREDIT_EXCEPTIONS:
+                pass
             else:
-                if not isinstance(document, dict) or document.get("developed_by") != CREDIT:
-                    errors.append(f"{relative}: JSON requires developed_by set to {CREDIT!r}")
+                try:
+                    document = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    errors.append(f"{relative}: invalid JSON: {exc}")
+                else:
+                    if not isinstance(document, dict) or document.get("developed_by") != CREDIT:
+                        errors.append(f"{relative}: JSON requires developed_by set to {CREDIT!r}")
         elif CREDIT not in text:
             errors.append(f"{relative}: missing exact credit {CREDIT!r}")
 
