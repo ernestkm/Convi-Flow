@@ -22,6 +22,9 @@ class ServiceConfig:
     port: int = 8090
     log_level: str = "INFO"
     max_sessions: int = 32
+    admin_enabled: bool = False
+    admin_basic_auth_user_env: str | None = None
+    admin_basic_auth_password_env: str | None = None
 
 
 @dataclass(frozen=True)
@@ -276,11 +279,27 @@ def load_settings(path: str | Path) -> Settings:
     llm_raw = _section(data, "llm")
     conv_raw = _section(data, "conversation")
 
+    admin_user_env = _optional_env_name(service_raw, "admin_basic_auth_user_env")
+    admin_password_env = _optional_env_name(service_raw, "admin_basic_auth_password_env")
+    if bool(admin_user_env) != bool(admin_password_env):
+        raise ConfigError(
+            "service.admin_basic_auth_user_env and admin_basic_auth_password_env "
+            "must be set together"
+        )
+    admin_enabled = _bool(service_raw, "admin_enabled", False)
+    if admin_enabled and not (admin_user_env and admin_password_env):
+        raise ConfigError(
+            "service.admin_enabled requires admin_basic_auth_user_env and "
+            "admin_basic_auth_password_env so the admin API is never unauthenticated"
+        )
     service = ServiceConfig(
         host=_str(service_raw, "host", "127.0.0.1"),
         port=_int(service_raw, "port", 8090),
         log_level=_str(service_raw, "log_level", "INFO").upper(),
         max_sessions=_int(service_raw, "max_sessions", 32),
+        admin_enabled=admin_enabled,
+        admin_basic_auth_user_env=admin_user_env,
+        admin_basic_auth_password_env=admin_password_env,
     )
 
     sample_rate = _int(fs_raw, "sample_rate", 16000)

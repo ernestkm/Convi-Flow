@@ -374,6 +374,47 @@ restore the previous known-good state through the normal reviewed process:
 Retain private evidence needed to explain the rollback. Do not delete operator
 state, caller evidence, or secret stores as an improvised rollback action.
 
+## 7. Operator admin API
+
+The service can expose an optional, authenticated operator admin API for the
+Convi-Flow operator console. It is fail-closed and disabled by default:
+
+- Enable it only in the ignored local configuration with
+  `service.admin_enabled: true` **and** both
+  `CONVIFLOW_ADMIN_USER` / `CONVIFLOW_ADMIN_PASSWORD` environment variable
+  names. Configuration validation refuses an enabled admin API without paired
+  credential names, and startup refuses to open the listener when the resolved
+  values are missing.
+- The listener binds `service.host:service.port` — loopback by default. Do not
+  expose it publicly without a separately reviewed authenticated proxy change;
+  the public media vhost intentionally returns `404` for everything except
+  `/audio`.
+- Every endpoint requires Basic Auth. Responses contain environment variable
+  names, never their values, and every returned log line passes through the
+  same credential redaction used for provider URLs.
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/admin/health` | GET | Liveness with valid credentials. |
+| `/admin/status` | GET | Version, uptime, active calls, bounded VoiceStudio and ESL reachability checks (2 s timeouts), redacted configuration. |
+| `/admin/logs?lines=N` | GET | Last N (default 200, maximum 1000) redacted in-process log lines. |
+| `/admin/config` | GET | Redacted configuration and whether the config path is writable. |
+| `/admin/config/validate` | POST | Validate YAML text with the production loader without applying it. Body: `{"yaml": "..."}`. |
+| `/admin/restart` | POST | Graceful stop, then a controlled process exit. The Compose `restart: unless-stopped` policy relaunches the container with the new configuration. |
+
+Restart behavior and boundaries:
+
+- The runtime configuration file is mounted read-only by design, so the admin
+  API **validates** configuration but does not write it. Writing the local
+  configuration file is an operator action (or, later, the Admin UI backend
+  with its own reviewed write path), followed by `POST /admin/restart`.
+- `POST /admin/restart` drops active calls as part of a graceful stop. Use it
+  only with zero active calls or with explicit operator intent; the status
+  endpoint's call list is the check.
+- Rolling the admin API back is a one-line revert: set
+  `service.admin_enabled: false` and restart the service through the normal
+  approved process.
+
 ## Evidence boundary
 
 Report exact commands, source revision, target revision, and observed results.

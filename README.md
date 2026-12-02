@@ -111,6 +111,11 @@ claim is implied. The source example keeps `audio_fork_available` as `false`;
 a private runtime may enable it only after a pinned, license-verified media
 module is installed and validated on the target.
 
+The service also includes an optional, authenticated, loopbound operator admin
+API (status, active calls, logs, config validation, controlled restart),
+disabled by default and documented in the
+[deployment runbook](docs/CONVI_FLOW/DEPLOYMENT.md).
+
 ## Roadmap
 
 An operator **Admin UI** (login, dashboard, configuration, logs, call activity)

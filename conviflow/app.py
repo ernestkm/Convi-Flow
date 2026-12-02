@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import signal
 import socket
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from types import FrameType
 
+from .admin import AdminServer, CallRegistry, RingBufferLogHandler, build_admin_context
 from .config import Settings, load_settings
 from .conversation import build_call_session
 from .errors import ConfigError
@@ -23,12 +26,17 @@ LOGGER = logging.getLogger(__name__)
 class ConviFlowService:
     """Accept mod_audio_fork connections and run a conversation per call."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, config_path: str = "") -> None:
         self.settings = settings
+        self.config_path = config_path
+        self.started_at = time.time()
         self._running = True
         self._slots = threading.BoundedSemaphore(settings.service.max_sessions)
         self._active_media: set[MediaSession] = set()
         self._active_lock = threading.Lock()
+        self.call_registry = CallRegistry()
+        self.admin_server: AdminServer | None = None
+        self.log_buffer: RingBufferLogHandler = RingBufferLogHandler()
         self.server = WebSocketServer(
             settings.freeswitch.media_host,
             settings.freeswitch.media_port,
@@ -60,6 +68,7 @@ class ConviFlowService:
             self.settings.freeswitch.media_port,
             " (TLS)" if self.settings.freeswitch.tls_certfile else "",
         )
+        self._start_admin_api()
         executor = ThreadPoolExecutor(max_workers=self.settings.service.max_sessions)
         futures = set()
         try:
@@ -90,6 +99,42 @@ class ConviFlowService:
                 wait(set(futures), timeout=5.0)
             executor.shutdown(wait=False, cancel_futures=True)
             self.server.close()
+            self._stop_admin_api()
+
+    def _start_admin_api(self) -> None:
+        if not self.settings.service.admin_enabled:
+            return
+        context = build_admin_context(
+            self.settings,
+            self.config_path,
+            log_buffer=self.log_buffer,
+            call_registry=self.call_registry,
+            restart_callback=self._request_restart,
+        )
+        admin = AdminServer(self.settings.service.host, self.settings.service.port, context)
+        admin.bind()
+        admin.start()
+        self.admin_server = admin
+        LOGGER.info(
+            "Convi-Flow admin API on %s:%s (authenticated)",
+            self.settings.service.host,
+            admin.port,
+        )
+
+    def _stop_admin_api(self) -> None:
+        if self.admin_server is not None:
+            try:
+                self.admin_server.close()
+            except Exception:
+                LOGGER.exception("Failed to close admin API cleanly")
+            self.admin_server = None
+
+    def _request_restart(self) -> None:
+        """Stop gracefully, then exit so the compose policy restarts the container."""
+        threading.Thread(target=self.request_stop, daemon=True).start()
+        timer = threading.Timer(1.0, lambda: os._exit(0))
+        timer.daemon = True
+        timer.start()
 
     def _run_connection(self, connection) -> None:
         try:
@@ -104,6 +149,7 @@ class ConviFlowService:
         )
         with self._active_lock:
             self._active_media.add(media)
+        registry_token = self.call_registry.add(media)
         try:
             media.handshake()
             call = build_call_session(self.settings, media)
@@ -111,6 +157,7 @@ class ConviFlowService:
         except Exception:
             LOGGER.exception("Media session failed")
         finally:
+            self.call_registry.remove(registry_token)
             with self._active_lock:
                 self._active_media.discard(media)
             media.close()
@@ -122,7 +169,8 @@ def run_service(config_path: str) -> None:
         level=getattr(logging, settings.service.log_level, logging.INFO),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    service = ConviFlowService(settings)
+    service = ConviFlowService(settings, config_path)
+    logging.getLogger().addHandler(service.log_buffer)
     signal.signal(signal.SIGTERM, service.request_stop)
     signal.signal(signal.SIGINT, service.request_stop)
     service.run()

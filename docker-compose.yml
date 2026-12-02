@@ -18,6 +18,8 @@ services:
       CONVIFLOW_LLM_API_KEY: "${CONVIFLOW_LLM_API_KEY:?set CONVIFLOW_LLM_API_KEY}"
       CONVIFLOW_MEDIA_USER: "${CONVIFLOW_MEDIA_USER:-}"
       CONVIFLOW_MEDIA_PASSWORD: "${CONVIFLOW_MEDIA_PASSWORD:-}"
+      CONVIFLOW_ADMIN_USER: "${CONVIFLOW_ADMIN_USER:-}"
+      CONVIFLOW_ADMIN_PASSWORD: "${CONVIFLOW_ADMIN_PASSWORD:-}"
     volumes:
       - ./config/convi-flow.local.yaml:/app/config/convi-flow.yaml:ro
     read_only: true

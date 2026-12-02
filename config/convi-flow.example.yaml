@@ -6,6 +6,13 @@ service:
   port: 8090
   log_level: INFO
   max_sessions: 32
+  # Optional authenticated operator admin API on this host/port. Keep both
+  # false/commented unless the admin surface is deliberately reviewed. When
+  # enabled, both environment variable names below are required and their
+  # values must be provisioned through the local secret mechanism.
+  admin_enabled: false
+  # admin_basic_auth_user_env: CONVIFLOW_ADMIN_USER
+  # admin_basic_auth_password_env: CONVIFLOW_ADMIN_PASSWORD
 
 freeswitch:
   esl_host: 127.0.0.1
