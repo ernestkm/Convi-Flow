@@ -435,6 +435,10 @@ docker compose --profile admin-ui up -d convi-ui
 - `CONVIFLOW_UI_SESSION_SECRET` signs the session cookie. When it is empty the
   backend generates an ephemeral key at startup, so a container restart signs
   operators out.
+- `CONVIFLOW_UI_SECURE_COOKIE=1` marks the session cookie `Secure`. Set it
+  only when the console is reached through a TLS-terminating authenticated
+  proxy; the loopback default is plain HTTP, where a `Secure` cookie still
+  works but adds nothing.
 - The backend reaches the engine admin API at `CONVIFLOW_ADMIN_API_URL`
   (`http://127.0.0.1:8090` by default). The engine admin listener must be
   enabled and reachable for status, logs, validation, and restart.
@@ -448,6 +452,9 @@ docker compose --profile admin-ui up -d convi-ui
 - The console is not exposed by the public media vhost; only `/audio` is
   published there. Local access is through `http://127.0.0.1:3003` or an SSH
   tunnel.
+- The security posture of the console — auth, session, proxy allowlist,
+  config-write path, container hardening, and the staging checklist — is
+  reviewed in the [Admin UI security review](ADMIN_UI_SECURITY.md).
 
 ## Evidence boundary
 
