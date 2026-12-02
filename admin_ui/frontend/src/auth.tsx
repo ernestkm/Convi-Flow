@@ -1,33 +1,58 @@
 // Developed By Ernest Manamela
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { clearSession, loadSession, login as apiLogin } from './api';
+import { api, login as apiLogin, logout as apiLogout } from './api';
 
 interface AuthContextValue {
     user: string | null;
     isAuthenticated: boolean;
+    initializing: boolean;
     login: (user: string, password: string) => Promise<void>;
-    logout: () => void;
+    logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-    const [user, setUser] = useState<string | null>(() => loadSession()?.user ?? null);
+    const [user, setUser] = useState<string | null>(null);
+    const [initializing, setInitializing] = useState(true);
+
+    useEffect(() => {
+        let cancelled = false;
+        const bootstrap = async () => {
+            try {
+                const session = await api.session();
+                if (!cancelled) {
+                    setUser(session.authenticated ? session.user ?? null : null);
+                }
+            } catch {
+                if (!cancelled) setUser(null);
+            } finally {
+                if (!cancelled) setInitializing(false);
+            }
+        };
+        void bootstrap();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     const login = useCallback(async (nextUser: string, password: string) => {
         await apiLogin(nextUser, password);
         setUser(nextUser);
     }, []);
 
-    const logout = useCallback(() => {
-        clearSession();
-        setUser(null);
+    const logout = useCallback(async () => {
+        try {
+            await apiLogout();
+        } finally {
+            setUser(null);
+        }
     }, []);
 
     const value = useMemo<AuthContextValue>(
-        () => ({ user, isAuthenticated: user !== null, login, logout }),
-        [user, login, logout]
+        () => ({ user, isAuthenticated: user !== null, initializing, login, logout }),
+        [user, initializing, login, logout]
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

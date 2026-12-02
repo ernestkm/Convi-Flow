@@ -119,13 +119,15 @@ disabled by default and documented in the
 ## Roadmap
 
 An operator **Admin UI** (login, dashboard, configuration, logs, call activity)
-is planned per the project owner's 2026-12-01 decision, by porting and
+is being delivered per the project owner's 2026-12-01 decision, by porting and
 rebranding the inherited upstream console against Convi-Flow's own engine and
-configuration. The frontend scaffold now lives in `admin_ui/frontend`: a
-Convi-Flow-identity shell with login and a dashboard reading the admin API,
-covered by Vitest in CI. It is not served yet; the UI backend that hosts these
-assets and writes configuration is the next step, so the service stays
-headless and configuration file-based until then. The full menu of upstream
+configuration. `admin_ui/frontend` is the Convi-Flow-identity shell (login,
+dashboard, config editor, log viewer), and `admin_ui/backend` is a FastAPI
+service that hosts the built assets, signs session cookies against the admin
+credentials, and applies configuration through the engine admin API (validate,
+atomic write, controlled restart). It ships as an optional `admin-ui` Compose
+profile service bound to loopback; the engine deployment itself stays headless
+unless that profile is started. The full menu of upstream
 features under consideration, with effort estimates, is in the
 [upstream feature gap analysis](docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md).
 
