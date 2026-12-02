@@ -59,6 +59,8 @@ class CallSession:
     _buffer: bytearray = field(default_factory=bytearray)
     _last_audio_at: float = field(default_factory=time.monotonic)
     _playback_until: float = 0.0
+    _no_input_count: int = 0
+    _input_deadline: float | None = None
     _greeted: bool = False
     _closed: bool = False
     _finalizing: bool = False
@@ -95,6 +97,7 @@ class CallSession:
             return
         self._buffer.extend(pcm)
         self._last_audio_at = now
+        self._input_deadline = now + self.config.no_input_timeout_sec
         if len(self._buffer) >= self.max_utterance_bytes:
             self.process_utterance()
 
@@ -106,11 +109,46 @@ class CallSession:
             if time.monotonic() >= self._final_playout_deadline:
                 self.finish(reason="goodbye-timeout" if self._final_marker else "goodbye")
             return
+        self._check_no_input()
+        if self._closed:
+            return
         if not self._buffer:
             return
         silent_for_ms = (time.monotonic() - self._last_audio_at) * 1000
         if silent_for_ms >= self.config.silence_ms and len(self._buffer) >= self.min_speech_bytes:
             self.process_utterance()
+
+    def _check_no_input(self) -> None:
+        """Reprompt or end the call when the caller stays silent too long."""
+        if self._closed or self._finalizing:
+            return
+        max_prompts = self.config.no_input_max_prompts
+        if max_prompts <= 0 or self._input_deadline is None:
+            return
+        now = time.monotonic()
+        if now < self._input_deadline:
+            return
+        if self._no_input_count >= max_prompts:
+            LOGGER.info(
+                "No caller input after %d reprompt(s); ending call %s",
+                self._no_input_count,
+                self.call_uuid or "unknown",
+            )
+            self.finish(reason="no-input")
+            return
+        self._no_input_count += 1
+        LOGGER.info(
+            "No caller input; reprompting call %s (%d/%d)",
+            self.call_uuid or "unknown",
+            self._no_input_count,
+            max_prompts,
+        )
+        # A partial utterance below the transcription minimum would otherwise
+        # blend into whatever the caller says after the reprompt.
+        self._buffer.clear()
+        if self._speak(self.config.no_input_reprompt) is None:
+            # Synthesis failed; re-arm so the watchdog retries instead of spinning.
+            self._input_deadline = now + self.config.no_input_timeout_sec
 
     def handle_event(self, event: dict[str, Any]) -> None:
         """Consume metadata and disconnect events from mod_audio_fork."""
@@ -150,6 +188,7 @@ class CallSession:
             return
         if not transcript:
             return
+        self._no_input_count = 0
 
         lowered = transcript.lower()
         should_hangup = any(marker in lowered for marker in self.config.hangup_markers)
@@ -192,6 +231,9 @@ class CallSession:
         self.media.play_pcm(pcm)
         duration = len(pcm) / 2 / self.sample_rate
         self._playback_until = time.monotonic() + duration
+        # Every successful playout re-arms the expectation of caller input: the
+        # caller must speak within no_input_timeout_sec of the audio ending.
+        self._input_deadline = time.monotonic() + duration + self.config.no_input_timeout_sec
         if marker:
             self.media.mark(marker)
             # The pinned module moves queued marks into its binary stream only

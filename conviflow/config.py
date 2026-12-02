@@ -117,6 +117,12 @@ class ConversationConfig:
     provider_failure_message: str = (
         "I'm having trouble connecting to my speech service. Please try again later."
     )
+    # No-input watchdog: when the caller stays silent this long after the agent
+    # finishes speaking, the reprompt is played; after no_input_max_prompts
+    # consecutive silent windows the call is ended. Zero disables the watchdog.
+    no_input_timeout_sec: float = 20.0
+    no_input_max_prompts: int = 2
+    no_input_reprompt: str = "Are you still there?"
 
 
 @dataclass(frozen=True)
@@ -392,9 +398,25 @@ def load_settings(path: str | Path) -> Settings:
             "provider_failure_message",
             ConversationConfig.provider_failure_message,
         ),
+        no_input_timeout_sec=_float(conv_raw, "no_input_timeout_sec", 20.0),
+        no_input_max_prompts=_int(conv_raw, "no_input_max_prompts", 2, minimum=0),
+        no_input_reprompt=_str(
+            conv_raw,
+            "no_input_reprompt",
+            ConversationConfig.no_input_reprompt,
+        ),
     )
     if conversation.min_speech_ms > conversation.max_utterance_ms:
         raise ConfigError("conversation.min_speech_ms cannot exceed max_utterance_ms")
+    if conversation.no_input_timeout_sec > 300.0:
+        raise ConfigError("conversation.no_input_timeout_sec must be <= 300.0")
+    if conversation.no_input_max_prompts > 10:
+        raise ConfigError("conversation.no_input_max_prompts must be <= 10")
+    if conversation.no_input_max_prompts > 0 and not conversation.no_input_reprompt:
+        raise ConfigError(
+            "conversation.no_input_reprompt must not be empty when "
+            "no_input_max_prompts is positive"
+        )
 
     return Settings(
         service=service,

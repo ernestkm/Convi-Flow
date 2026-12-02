@@ -101,3 +101,9 @@ synthetic values, `git diff --check`, independent review before merge.
   logs pages. Optional `admin-ui` Compose profile service on loopback 3003
   (read-only root, `cap_drop: ALL`); repository config directory mounted
   read-write for atomic rename. 46 backend tests; full suite 132 + 14 subtests.
+- **Task 4 (2026-12-02):** merged as `2097f12d` (PR #22) — security review
+  recorded in `docs/CONVI_FLOW/ADMIN_UI_SECURITY.md` with two hardening fixes:
+  a strict Content-Security-Policy (theme script externalized so the
+  production bundle has no inline scripts) and local rejection of oversized
+  config-apply payloads; verified with headless Chromium (zero CSP
+  violations) and a live cookie sign-in round trip; 48 backend tests.

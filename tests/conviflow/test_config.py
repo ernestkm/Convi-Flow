@@ -93,6 +93,9 @@ conversation:
     - that's all
   chunk_ms: 320
   silence_ms: 700
+  no_input_timeout_sec: 15
+  no_input_max_prompts: 1
+  no_input_reprompt: Hello? Are you still there?
 """
         )
         self.assertEqual(settings.service.log_level, "DEBUG")
@@ -107,6 +110,15 @@ conversation:
         self.assertEqual(settings.voicestudio.tts_response_format, "wav")
         self.assertEqual(settings.llm.model, "test-model")
         self.assertEqual(settings.conversation.hangup_markers, ("goodbye", "that's all"))
+        self.assertEqual(settings.conversation.no_input_timeout_sec, 15.0)
+        self.assertEqual(settings.conversation.no_input_max_prompts, 1)
+        self.assertEqual(settings.conversation.no_input_reprompt, "Hello? Are you still there?")
+
+    def test_no_input_watchdog_defaults(self) -> None:
+        settings = load_yaml("conversation:\n  greeting: Hi from Convi-Flow.\n")
+        self.assertEqual(settings.conversation.no_input_timeout_sec, 20.0)
+        self.assertEqual(settings.conversation.no_input_max_prompts, 2)
+        self.assertEqual(settings.conversation.no_input_reprompt, "Are you still there?")
 
     def test_redacted_output_contains_env_names_not_secret_values(self) -> None:
         settings = load_yaml(
@@ -141,6 +153,11 @@ llm:
             "empty greeting": "conversation:\n  greeting: ''\n",
             "utterance bounds": (
                 "conversation:\n  min_speech_ms: 5000\n  max_utterance_ms: 1000\n"
+            ),
+            "no input timeout too long": "conversation:\n  no_input_timeout_sec: 301\n",
+            "no input prompts too many": "conversation:\n  no_input_max_prompts: 11\n",
+            "reprompt required when prompts enabled": (
+                "conversation:\n  no_input_max_prompts: 2\n  no_input_reprompt: ''\n"
             ),
             "non mapping section": "freeswitch: definitely-not-a-map\n",
             "root list": "- one\n- two\n",
