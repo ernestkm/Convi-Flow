@@ -134,6 +134,8 @@ class OperatorAppTests(unittest.TestCase):
         self.assertIn("Developed By Ernest Manamela", ADMIN_HTML)
         self.assertIn('id="agent-filter"', ADMIN_HTML)
         self.assertIn('id="login-form"', ADMIN_HTML)
+        for field in ('name="provider"', 'name="voice"', 'name="enabled"', 'name="tools_policy"'):
+            self.assertIn(field, ADMIN_HTML)
 
     def test_cross_origin_and_non_json_requests_are_rejected(self) -> None:
         app = make_app()

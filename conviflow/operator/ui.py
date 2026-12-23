@@ -23,7 +23,7 @@ ADMIN_HTML = """<!doctype html>
   table { border-collapse: collapse; width: 100%; max-width: 980px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #8883; }
   form { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
-  input, select, button { padding: 6px 8px; border: 1px solid #8886; border-radius: 6px; font: inherit; }
+  input, select, button, textarea { padding: 6px 8px; border: 1px solid #8886; border-radius: 6px; font: inherit; }
   button { cursor: pointer; }
   .danger { color: #b00; }
   #notice { min-height: 18px; margin-top: 8px; color: #b00; }
@@ -49,6 +49,10 @@ ADMIN_HTML = """<!doctype html>
   <input name="name" placeholder="name" required>
   <input name="greeting" placeholder="greeting" required>
   <input name="prompt" placeholder="prompt" required>
+  <input name="provider" placeholder="provider" value="voicestudio">
+  <input name="voice" placeholder="voice (optional)">
+  <label><input type="checkbox" name="enabled" checked> enabled</label>
+  <textarea name="tools_policy" placeholder='tools policy JSON (optional)' rows="2"></textarea>
   <button type="submit" id="agent-submit">Add agent</button>
   <button type="button" id="agent-cancel" hidden>Cancel</button>
 </form>
@@ -159,16 +163,28 @@ function resetAgentForm() {
   document.getElementById('agent-submit').textContent = 'Add agent';
   agentCancel.hidden = true;
 }
+function agentPayload() {
+  const data = {
+    name: agentForm.name.value,
+    greeting: agentForm.greeting.value,
+    prompt: agentForm.prompt.value,
+    provider: agentForm.provider.value.trim() || 'voicestudio',
+    enabled: agentForm.enabled.checked,
+  };
+  const voice = agentForm.voice.value.trim();
+  if (voice) data.voice = voice;
+  const policy = agentForm.tools_policy.value.trim();
+  if (policy) data.tools_policy = JSON.parse(policy);
+  return data;
+}
 agentForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const data = Object.fromEntries(new FormData(agentForm).entries());
-  for (const key of Object.keys(data)) if (!data[key]) delete data[key];
   try {
+    const data = agentPayload();
     if (agentForm.dataset.editing) {
-      delete data.slug;
       await api('/api/agents/' + encodeURIComponent(agentForm.dataset.editing), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     } else {
-      data.provider = 'voicestudio';
+      data.slug = agentForm.slug.value;
       await api('/api/agents', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
     }
     resetAgentForm(); await load();
@@ -233,6 +249,9 @@ document.addEventListener('click', async (event) => {
       const agent = await api('/api/agents/' + encodeURIComponent(button.dataset.editAgent));
       agentForm.slug.value = agent.slug; agentForm.slug.disabled = true;
       agentForm.name.value = agent.name; agentForm.greeting.value = agent.greeting; agentForm.prompt.value = agent.prompt;
+      agentForm.provider.value = agent.provider; agentForm.voice.value = agent.voice || '';
+      agentForm.enabled.checked = agent.enabled;
+      agentForm.tools_policy.value = Object.keys(agent.tools_policy || {}).length ? JSON.stringify(agent.tools_policy, null, 2) : '';
       agentForm.dataset.editing = agent.slug;
       document.getElementById('agent-submit').textContent = 'Save agent';
       agentCancel.hidden = false;
