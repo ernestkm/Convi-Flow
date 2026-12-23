@@ -341,6 +341,17 @@ authentication defect: a production voice agent on this host needs a CPU-realtim
 engine, a GPU, or additional workers before greeting latency is acceptable. The
 architecture is unchanged and no code workaround was added.
 
+### Speech provider selection (2026-12-23)
+
+`speech.stt_provider` and `speech.tts_provider` select the providers
+independently: VoiceStudio (default in the source configuration), Deepgram for
+STT, or ElevenLabs for TTS. The target host now uses Deepgram STT and
+ElevenLabs TTS because the CPU-only VoiceStudio path took about 68 s to
+synthesize the greeting and about 2m21s to return one empty transcription. Keys
+are supplied only through `DEEPGRAM_API_KEY` and `ELEVENLABS_API_KEY` in the
+service environment; see `config/convi-flow.example.yaml`. The Agent `voice`
+field overrides the configured TTS voice/voice id.
+
 To roll this stage back, disable the Convi-Flow virtual host and use the normal
 approved proxy reload only after `nginx -t` succeeds, or restore the private
 pre-change proxy backup. Remove the proxy credential file and rotate the
