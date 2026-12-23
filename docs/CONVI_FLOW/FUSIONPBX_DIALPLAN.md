@@ -37,6 +37,13 @@ The initial metadata must carry the actual channel UUID in `callUuid` so cleanup
 can target the correct call. When an approved TLS endpoint is enabled, use
 `wss://` and its public `/audio` URL instead of loopback `ws://`.
 
+The media URL may carry `?agent=<slug>` (for example
+`ws://127.0.0.1:8091/audio?agent=sales`) to select an Agent stored in
+`operator.agents_db`. The path before the query must still equal
+`freeswitch.media_path`. A malformed or unknown selector falls back to
+`operator.default_agent_slug` with a logged warning; a disabled Agent is
+ignored and the call uses conversation defaults.
+
 ## Module approval gate
 
 `audio_fork_available` defaults to `false`, and `ConviFlowService` refuses to

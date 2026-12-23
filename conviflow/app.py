@@ -12,6 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from types import FrameType
+from urllib.parse import parse_qs, urlparse
 
 from .admin import AdminServer, CallRegistry, RingBufferLogHandler, build_admin_context
 from .config import ESLConfig, Settings, load_settings
@@ -20,7 +21,7 @@ from .errors import ConfigError
 from .freeswitch import ESLClient
 from .media.session import MediaSession
 from .media.websocket import WebSocketServer
-from .operator.agents import Agent, AgentStore
+from .operator.agents import Agent, AgentStore, validate_slug
 from .operator.calls import CallStore, CallStoreRecorder
 from .tools import ToolRegistry
 
@@ -143,11 +144,28 @@ class ConviFlowService:
             self.agent_store.close()
             self.agent_store = None
 
-    def _default_agent(self) -> Agent | None:
-        """Return the configured default Agent, or None when unavailable."""
+    def _requested_agent_slug(self, request_path: str | None) -> str | None:
+        """Read an optional ?agent=<slug> selector from the media URL."""
+        if not request_path:
+            return None
+        raw = (parse_qs(urlparse(request_path).query).get("agent") or [""])[0].strip()
+        if not raw:
+            return None
+        try:
+            return validate_slug(raw)
+        except ConfigError:
+            LOGGER.warning("Ignoring invalid Agent slug in media URL: %s", raw[:64])
+            return None
+
+    def _agent_for(self, slug: str | None = None) -> Agent | None:
+        """Return the selected Agent, or None when unavailable or disabled."""
         if self.agent_store is None:
             return None
-        agent = self.agent_store.get(self.settings.operator.default_agent_slug)
+        default_slug = self.settings.operator.default_agent_slug
+        agent = self.agent_store.get(slug or default_slug)
+        if agent is None and slug is not None:
+            LOGGER.warning("Agent %s not found; using the default Agent", slug)
+            agent = self.agent_store.get(default_slug)
         if agent is None:
             return None
         if not agent.enabled:
@@ -160,6 +178,9 @@ class ConviFlowService:
                 agent.provider,
             )
         return agent
+
+    def _default_agent(self) -> Agent | None:
+        return self._agent_for()
 
     def _tools_for(self, agent: Agent | None) -> ToolRegistry | None:
         """Build an Agent's tool registry, or None when it has no valid policy."""
@@ -210,7 +231,7 @@ class ConviFlowService:
             except OSError:
                 LOGGER.info("Media peer closed before handshake completed")
                 return
-            agent = self._default_agent()
+            agent = self._agent_for(self._requested_agent_slug(media.request_path))
             tools = self._tools_for(agent)
             telephony = (
                 ESLClient(ESLConfig.from_freeswitch(self.settings.freeswitch))

@@ -68,6 +68,17 @@ class IdleConnection:
         self.closed_event.set()
 
 
+class QueryConnection(IdleConnection):
+    """Idle connection whose handshake reports a media URL with a query."""
+
+    def __init__(self, path: str) -> None:
+        super().__init__()
+        self.path = path
+
+    def handshake(self, _path: object, _user: object, _password: object) -> str:
+        return self.path
+
+
 class FakeCall:
     def __init__(self, connection: IdleConnection) -> None:
         self.connection = connection
@@ -200,6 +211,51 @@ class ConviFlowServiceTests(unittest.TestCase):
         self.assertEqual(captured["voice"], "nova")
         self.assertIsNotNone(captured["tools"])
         self.assertIsNotNone(captured["telephony"])
+
+    def test_requested_agent_slug_is_validated(self) -> None:
+        service = ConviFlowService(Settings())
+        self.assertIsNone(service._requested_agent_slug(None))
+        self.assertIsNone(service._requested_agent_slug("/audio"))
+        self.assertEqual(service._requested_agent_slug("/audio?agent=sales"), "sales")
+        self.assertEqual(
+            service._requested_agent_slug("/audio?agent=sales&agent=other"), "sales"
+        )
+        self.assertIsNone(service._requested_agent_slug("/audio?agent=Upper"))
+        self.assertIsNone(service._requested_agent_slug("/audio?agent="))
+
+    def test_media_url_agent_selector_chooses_the_agent(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        store.create(slug="default", name="Default", prompt="Default prompt.", greeting="Hi.")
+        store.create(slug="sales", name="Sales", prompt="Sales prompt.", greeting="Sales.")
+        settings = Settings(
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+            operator=OperatorConfig(
+                agents_db=str(store.path), default_agent_slug="default"
+            ),
+        )
+        service = ConviFlowService(settings)
+        captured: dict[str, object] = {}
+
+        def fake_build(_settings: object, _media: object, **kwargs: object) -> ImmediateCall:
+            captured.update(kwargs)
+            return ImmediateCall()
+
+        try:
+            with patch("conviflow.app.build_call_session", side_effect=fake_build):
+                service._handle_connection(QueryConnection("/audio?agent=sales"))  # type: ignore[arg-type]
+            self.assertEqual(captured["system_prompt"], "Sales prompt.")
+            captured.clear()
+            with patch("conviflow.app.build_call_session", side_effect=fake_build):
+                service._handle_connection(QueryConnection("/audio?agent=Upper"))  # type: ignore[arg-type]
+            self.assertEqual(captured["system_prompt"], "Default prompt.")
+            captured.clear()
+            with patch("conviflow.app.build_call_session", side_effect=fake_build):
+                service._handle_connection(QueryConnection("/audio?agent=ghost"))  # type: ignore[arg-type]
+            self.assertEqual(captured["system_prompt"], "Default prompt.")
+        finally:
+            service._close_agent_store()
+            store.close()
 
     def test_disabled_default_agent_is_not_used(self) -> None:
         directory = tempfile.mkdtemp(prefix="conviflow-app-")

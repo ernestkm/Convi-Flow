@@ -40,6 +40,7 @@ class MediaSession:
         self.connection = connection
         self.binary_playback = binary_playback
         self.call_uuid = call_uuid
+        self.request_path: str | None = None
         self.idle_timeout_sec = idle_timeout_sec
         self.sample_rate = sample_rate
         self.metadata: dict[str, Any] = {}
@@ -83,7 +84,7 @@ class MediaSession:
         password: str | None = None,
     ) -> None:
         """Validate and complete the WebSocket handshake."""
-        self.connection.handshake(path, user, password)
+        self.request_path = self.connection.handshake(path, user, password)
         LOGGER.info("Accepted media WebSocket for call %s", self.call_uuid or "unknown")
 
     @staticmethod
