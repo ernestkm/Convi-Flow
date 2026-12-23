@@ -212,6 +212,29 @@ class ConviFlowServiceTests(unittest.TestCase):
         self.assertIsNotNone(captured["tools"])
         self.assertIsNotNone(captured["telephony"])
 
+    def test_recorder_is_attributed_to_the_selected_agent(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        store.create(slug="default", name="Default", prompt="p", greeting="g")
+        store.create(slug="sales", name="Sales", prompt="p", greeting="g")
+        settings = Settings(
+            operator=OperatorConfig(
+                calls_db=str(Path(directory) / "calls.db"),
+                agents_db=str(store.path),
+                default_agent_slug="default",
+            )
+        )
+        service = ConviFlowService(settings)
+        try:
+            sales = service._agent_for("sales")
+            self.assertEqual(service._recorder_for(sales).agent_slug, "sales")  # type: ignore[union-attr]
+            self.assertEqual(service._recorder_for(None).agent_slug, "default")  # type: ignore[union-attr]
+        finally:
+            service._close_agent_store()
+            assert service.call_store is not None
+            service.call_store.close()
+            store.close()
+
     def test_requested_agent_slug_is_validated(self) -> None:
         service = ConviFlowService(Settings())
         self.assertIsNone(service._requested_agent_slug(None))

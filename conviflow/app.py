@@ -43,12 +43,8 @@ class ConviFlowService:
         self.admin_server: AdminServer | None = None
         self.log_buffer: RingBufferLogHandler = RingBufferLogHandler()
         self.call_store = None
-        self.call_recorder = None
         if settings.operator.calls_db:
             self.call_store = CallStore(settings.operator.calls_db)
-            self.call_recorder = CallStoreRecorder(
-                self.call_store, settings.operator.default_agent_slug
-            )
         self.agent_store: AgentStore | None = None
         if settings.operator.agents_db:
             self.agent_store = AgentStore(settings.operator.agents_db)
@@ -182,6 +178,17 @@ class ConviFlowService:
     def _default_agent(self) -> Agent | None:
         return self._agent_for()
 
+    def _recorder_for(self, agent: Agent | None) -> CallStoreRecorder | None:
+        """Attribute a call to the Agent that actually served it."""
+        if self.call_store is None:
+            return None
+        slug = (
+            agent.slug
+            if agent is not None
+            else self.settings.operator.default_agent_slug
+        )
+        return CallStoreRecorder(self.call_store, slug)
+
     def _tools_for(self, agent: Agent | None) -> ToolRegistry | None:
         """Build an Agent's tool registry, or None when it has no valid policy."""
         if agent is None:
@@ -233,6 +240,7 @@ class ConviFlowService:
                 return
             agent = self._agent_for(self._requested_agent_slug(media.request_path))
             tools = self._tools_for(agent)
+            recorder = self._recorder_for(agent)
             telephony = (
                 ESLClient(ESLConfig.from_freeswitch(self.settings.freeswitch))
                 if tools is not None
@@ -241,8 +249,8 @@ class ConviFlowService:
             call = build_call_session(
                 self.settings,
                 media,
-                call_recorder=self.call_recorder,
-                tool_recorder=self.call_recorder,
+                call_recorder=recorder,
+                tool_recorder=recorder,
                 tools=tools,
                 telephony=telephony,
                 tool_domain=self.settings.freeswitch.domain,
