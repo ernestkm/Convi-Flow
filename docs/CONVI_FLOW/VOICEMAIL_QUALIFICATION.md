@@ -50,8 +50,16 @@ and delete it. This needs a test call window and an approved caller/extension.
   and recorded a 60-second message. The caller hung up before the save step, so
   `vm_boxcount` stayed `0` and the recording was left as an orphan file
   (`msg_a7a32aac-...wav`) instead of a mailbox message.
-- A full saved deposit is still outstanding: call again and press the save key
-  before hanging up.
+- A second real call produced another valid recording (26.2 s, 8 kHz mono WAV;
+  the first was 60.4 s). Both files exist under the `1001` storage directory,
+  but `vm_boxcount` still reports `0`.
+- Root cause: the FusionPBX dialplan runs its own Lua voicemail application
+  (`lua(app.lua voicemail)`), while `vm_boxcount`/`vm_list` read mod_voicemail's
+  separate SQLite index. The files are shared, the message index is not.
+- Consequence: confirm messages in the FusionPBX UI or by dialing `*98` from a
+  registered extension. The current `voicemail` tool invokes mod_voicemail
+  directly, so it may not appear in FusionPBX's mailbox view. Align it with the
+  PBX voicemail destination before relying on it in production.
 
 ## Test procedure once provisioned
 
