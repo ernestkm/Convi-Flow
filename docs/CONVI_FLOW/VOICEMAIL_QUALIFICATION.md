@@ -6,10 +6,12 @@
 
 - The `voicemail` telephony tool transfers the call to a PBX voicemail
   destination:
-  `{"voicemail": {"extension": "1001", "dialplan": "XML", "context": "hpbx01.hostedservices.cloud"}}`.
-  `dialplan` and `context` are optional; when omitted, the channel's current
-  dialplan context is used. The tool is policy-gated per Agent and is not
-  enabled anywhere by default.
+  `{"voicemail": {"extension": "*991001", "dialplan": "XML", "context": "hpbx01.hostedservices.cloud"}}`.
+  FusionPBX's `*99<extension>` feature code goes straight to that mailbox
+  instead of ringing the phone first; dialing the bare extension rings it until
+  the no-answer timeout. `dialplan` and `context` are optional; when omitted,
+  the channel's current dialplan context is used. The tool is policy-gated per
+  Agent and is not enabled anywhere by default.
 - `mod_voicemail` is installed and loaded on the target host (persisted in
   `/etc/freeswitch/autoload_configs/modules.conf.xml`, backup:
   `modules.conf.xml.bak-conviflow`). Its `vm_*` APIs are useful for mailbox
@@ -29,10 +31,10 @@ directory entries. The domain and mailbox above were created on the PBX side.
 
 ## What remains
 
-A live test of the new tool path: place one call, let the Agent transfer it to
-`1001`, leave a short message, and confirm it appears in the FusionPBX voicemail
-view (or via `*98`). This needs a test call window and an approved
-caller/extension.
+A live test of the `*99<extension>` path: place one call, ask the Agent to leave
+a message for `1001`, leave a short message, and confirm it appears in the
+FusionPBX voicemail view (or via `*98`). This needs a test call window and an
+approved caller/extension.
 
 ## Information I need from you
 
@@ -66,7 +68,7 @@ caller/extension.
 
 ## Test procedure
 
-1. Enable `voicemail` in the test Agent's tools policy with extension `1001`
+1. Enable `voicemail` in the test Agent's tools policy with extension `*991001`
    (and the domain as context if the call's context differs).
 2. Place one test call, ask the agent to leave a message, and speak a short
    test sentence.

@@ -148,8 +148,9 @@ without hanging up the channel it handed off. `freeswitch.domain` supplies the
 domain for extension and voicemail lookups. Both settings are optional and fail
 closed: without an Agent policy no tool is available. The `voicemail` tool
 transfers the call to an operator-configured voicemail destination
-(`extension`, with optional `dialplan`/`context`), so messages land in the
-PBX's own mailbox instead of a parallel voicemail index.
+(`extension`, with optional `dialplan`/`context`; for example FusionPBX's
+`*99<extension>` direct-to-mailbox code), so messages land in the PBX's own
+mailbox instead of a parallel voicemail index.
 
 ## Roadmap
 
