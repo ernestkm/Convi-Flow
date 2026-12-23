@@ -259,4 +259,115 @@ describe('App routing', () => {
             expect.objectContaining({ credentials: 'same-origin' })
         );
     });
+
+    it('renders the tool catalog with argument metadata', async () => {
+        const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+            const url = String(input);
+            if (url === '/auth/session') {
+                return jsonResponse({ authenticated: true, user: 'admin' });
+            }
+            if (url === '/admin/tools') {
+                return jsonResponse({
+                    tools: [
+                        {
+                            name: 'transfer',
+                            description: 'Transfer the active call to an allowed extension.',
+                            parameters: {
+                                type: 'object',
+                                properties: {
+                                    destination: {
+                                        type: 'string',
+                                        description: 'Extension to transfer the call to.',
+                                    },
+                                    leg: { type: 'string', enum: ['aleg', 'bleg', 'both'] },
+                                },
+                                required: ['destination'],
+                                additionalProperties: false,
+                            },
+                        },
+                    ],
+                });
+            }
+            return jsonResponse({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/tools');
+        expect(await screen.findByRole('heading', { name: 'Tools' })).toBeInTheDocument();
+        expect(
+            await screen.findByText('Transfer the active call to an allowed extension.')
+        ).toBeInTheDocument();
+        expect(screen.getByText('destination')).toBeInTheDocument();
+        expect(screen.getByText('one of: aleg, bleg, both')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '/tools');
+    });
+
+    it('lists Agents and creates one with a tool policy', async () => {
+        let created: Record<string, unknown> | null = null;
+        const fetchMock = vi
+            .fn()
+            .mockImplementation(async (input: string, init?: RequestInit) => {
+                const url = String(input);
+                if (url === '/auth/session') {
+                    return jsonResponse({ authenticated: true, user: 'admin' });
+                }
+                if (url === '/admin/tools') {
+                    return jsonResponse({
+                        tools: [
+                            { name: 'transfer', description: 'Transfer.', parameters: {} },
+                            { name: 'extension_status', description: 'Status.', parameters: {} },
+                        ],
+                    });
+                }
+                if (url === '/admin/agents' && init?.method === 'POST') {
+                    created = JSON.parse(String(init.body));
+                    return jsonResponse({ slug: 'sales' });
+                }
+                if (url === '/admin/agents') {
+                    return jsonResponse({
+                        agents: [
+                            {
+                                slug: 'dispatch',
+                                name: 'Dispatch',
+                                prompt: 'Route calls.',
+                                greeting: 'Dispatch.',
+                                provider: 'voicestudio',
+                                voice: null,
+                                enabled: true,
+                                tools_policy: { transfer: { mode: 'selected', destinations: ['1001'] } },
+                                created_at: '',
+                                updated_at: '',
+                            },
+                        ],
+                    });
+                }
+                return jsonResponse({});
+            });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/agents');
+        expect(await screen.findByText('Dispatch')).toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: /New Agent/ }));
+        await userEvent.type(screen.getByLabelText('Slug'), 'sales');
+        await userEvent.type(screen.getByLabelText('Name'), 'Sales');
+        await userEvent.type(screen.getByLabelText('System prompt'), 'Sell things.');
+        await userEvent.type(screen.getByLabelText('Greeting'), 'Sales here.');
+        await userEvent.click(screen.getByRole('checkbox', { name: /transfer/ }));
+        await userEvent.type(screen.getByLabelText('Transfer destinations'), '1001, 1002');
+        await userEvent.click(screen.getByRole('button', { name: 'Create Agent' }));
+        await waitFor(() =>
+            expect(created).toEqual(
+                expect.objectContaining({
+                    slug: 'sales',
+                    name: 'Sales',
+                    tools_policy: {
+                        transfer: { mode: 'selected', destinations: ['1001', '1002'] },
+                    },
+                })
+            )
+        );
+        expect(await screen.findByRole('status')).toHaveTextContent('Created sales');
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/admin/agents',
+            expect.objectContaining({ method: 'POST', credentials: 'same-origin' })
+        );
+    });
 });

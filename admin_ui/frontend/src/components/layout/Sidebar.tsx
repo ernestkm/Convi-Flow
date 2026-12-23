@@ -1,11 +1,13 @@
 // Developed By Ernest Manamela
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, LogOut, PhoneCall, ScrollText, Settings2 } from 'lucide-react';
+import { LayoutDashboard, LogOut, PhoneCall, ScrollText, Settings2, Users, Wrench } from 'lucide-react';
 import { useAuth } from '../../auth';
 
 const NAV_ITEMS = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/calls', label: 'Call History', icon: PhoneCall },
+    { to: '/agents', label: 'Agents', icon: Users },
+    { to: '/tools', label: 'Tools', icon: Wrench },
     { to: '/config', label: 'Configuration', icon: Settings2 },
     { to: '/logs', label: 'Logs', icon: ScrollText },
 ];

@@ -81,6 +81,57 @@ export interface CallSummaryResponse {
     outcomes: Record<string, number>;
 }
 
+export interface ToolParameter {
+    type?: string;
+    description?: string;
+    enum?: string[];
+}
+
+export interface ToolDefinition {
+    name: string;
+    description: string;
+    parameters: {
+        type?: string;
+        properties?: Record<string, ToolParameter>;
+        required?: string[];
+        additionalProperties?: boolean;
+    };
+}
+
+export interface ToolListResponse {
+    tools: ToolDefinition[];
+}
+
+export type ToolsPolicy = Record<string, Record<string, unknown>>;
+
+export interface Agent {
+    slug: string;
+    name: string;
+    prompt: string;
+    greeting: string;
+    provider: string;
+    voice: string | null;
+    enabled: boolean;
+    tools_policy: ToolsPolicy;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AgentListResponse {
+    agents: Agent[];
+}
+
+export interface AgentInput {
+    slug?: string;
+    name?: string;
+    prompt?: string;
+    greeting?: string;
+    provider?: string;
+    voice?: string | null;
+    enabled?: boolean;
+    tools_policy?: ToolsPolicy;
+}
+
 export interface SessionResponse {
     authenticated: boolean;
     user?: string;
@@ -135,6 +186,21 @@ export const api = {
         return request<CallListResponse>(`/admin/calls?${params.toString()}`);
     },
     callSummary: () => request<CallSummaryResponse>('/admin/calls/summary'),
+    tools: () => request<ToolListResponse>('/admin/tools'),
+    agents: () => request<AgentListResponse>('/admin/agents'),
+    agent: (slug: string) => request<Agent>(`/admin/agents/${slug}`),
+    createAgent: (input: AgentInput) =>
+        request<Agent>('/admin/agents', {
+            method: 'POST',
+            body: JSON.stringify(input),
+        }),
+    updateAgent: (slug: string, input: AgentInput) =>
+        request<Agent>(`/admin/agents/${slug}`, {
+            method: 'PATCH',
+            body: JSON.stringify(input),
+        }),
+    deleteAgent: (slug: string) =>
+        request<{ status: string }>(`/admin/agents/${slug}`, { method: 'DELETE' }),
     config: () => request<ConfigResponse>('/admin/config'),
     configFile: () => request<ConfigFileResponse>('/admin/config/file'),
     validateConfig: (yaml: string) =>

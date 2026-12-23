@@ -225,6 +225,54 @@ def test_proxy_allows_call_history_routes(tmp_path: Path) -> None:
         assert detail.json()["call_uuid"] == call_uuid
 
 
+def test_proxy_allows_agent_and_tool_routes(tmp_path: Path) -> None:
+    engine = FakeEngine(
+        responses={
+            ("GET", "/admin/tools"): httpx.Response(
+                200, json={"tools": []}, headers={"content-type": "application/json"}
+            ),
+            ("POST", "/admin/agents"): httpx.Response(
+                201, json={"slug": "a"}, headers={"content-type": "application/json"}
+            ),
+            ("PATCH", "/admin/agents/a"): httpx.Response(
+                200, json={"slug": "a"}, headers={"content-type": "application/json"}
+            ),
+            ("DELETE", "/admin/agents/a"): httpx.Response(
+                200, json={"status": "deleted"}, headers={"content-type": "application/json"}
+            ),
+        }
+    )
+    client, _, _ = build_client(tmp_path, engine=engine)
+    with client:
+        login(client)
+        assert client.get("/admin/tools").status_code == 200
+        assert client.get("/admin/agents").status_code == 200
+        assert client.get("/admin/agents/a").status_code == 200
+        assert client.post("/admin/agents", json={"slug": "a"}).status_code == 201
+        assert client.patch("/admin/agents/a", json={"name": "A"}).status_code == 200
+        assert client.delete("/admin/agents/a").status_code == 200
+    assert [call["path"] for call in engine.calls] == [
+        "/admin/tools",
+        "/admin/agents",
+        "/admin/agents/a",
+        "/admin/agents",
+        "/admin/agents/a",
+        "/admin/agents/a",
+    ]
+
+
+def test_proxy_rejects_non_allowlisted_agent_paths(tmp_path: Path) -> None:
+    client, fake, _ = build_client(tmp_path)
+    with client:
+        login(client)
+        for path in ("/admin/agents/UPPER", "/admin/agents/a/extra", "/admin/agents/"):
+            assert client.get(path).status_code == 404, path
+        assert client.post("/admin/agents/a").status_code == 404
+        assert client.patch("/admin/agents", json={}).status_code == 404
+        assert client.delete("/admin/tools").status_code == 404
+    assert fake.calls == []
+
+
 def test_proxy_rejects_non_allowlisted_call_paths_and_oversized_bodies(tmp_path: Path) -> None:
     call_uuid = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
     client, engine, _ = build_client(tmp_path)

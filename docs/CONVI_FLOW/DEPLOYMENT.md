@@ -404,6 +404,9 @@ Convi-Flow operator console. It is fail-closed and disabled by default:
 | `/admin/calls?limit=N&offset=M&agent=SLUG` | GET | Newest-first call history from `operator.calls_db` (default limit 50, maximum 500, non-negative offset, optional agent filter bounded to 128 characters). Returns lifecycle fields only — stored metadata is never included. `503` when call persistence is not configured. |
 | `/admin/calls/summary` | GET | Total calls and outcome counts. `503` when call persistence is not configured. |
 | `/admin/calls/{uuid}` | GET | One call by canonical lowercase UUID (`400` for invalid UUIDs, `404` when absent). `503` when call persistence is not configured. |
+| `/admin/tools` | GET | Telephony tool catalog (name, description, argument schema) from the engine registry. |
+| `/admin/agents` | GET, POST | List Agents or create one. `503` when `operator.agents_db` is not configured. |
+| `/admin/agents/{slug}` | GET, PATCH, DELETE | Read, update, or delete one Agent (`404` when absent). `503` when `operator.agents_db` is not configured. |
 
 Restart behavior and boundaries:
 
@@ -417,6 +420,11 @@ Restart behavior and boundaries:
   `CallStore` uses SQLite WAL so the engine, the local operator service, and
   the admin read path can share the database safely; access within the engine
   process is additionally serialized with a lock.
+- Agent endpoints read and write the `AgentStore` at `operator.agents_db` and
+  validate `tools_policy` against the tool registry on create and update; an
+  unknown tool or malformed option is rejected with `400`. They return `503`
+  when the setting is absent. The same database can be shared with the local
+  operator service, and access within the engine process is serialized.
 - `POST /admin/restart` drops active calls as part of a graceful stop. Use it
   only with zero active calls or with explicit operator intent; the status
   endpoint's call list is the check.

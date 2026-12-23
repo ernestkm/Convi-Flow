@@ -23,14 +23,16 @@ import tempfile
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from .config import Settings
 from .errors import ConfigError, ConviFlowError
+from .operator.agents import AgentStore
 from .operator.calls import MAX_PAGE_SIZE, CallRecord, CallStore
+from .tools import TOOL_DEFINITIONS
 
 LOGGER = logging.getLogger(__name__)
 
@@ -151,6 +153,8 @@ class AdminContext:
     log_buffer: RingBufferLogHandler | None = None
     call_registry: CallRegistry | None = None
     call_store: CallStore | None = None
+    agent_store: AgentStore | None = None
+    agent_lock: threading.Lock = field(default_factory=threading.Lock)
     provider_checks: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
     restart_callback: Callable[[], None] | None = None
     auth_user: str = ""
@@ -313,6 +317,12 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         self._dispatch("POST")
 
+    def do_PATCH(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._dispatch("PATCH")
+
+    def do_DELETE(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._dispatch("DELETE")
+
     def _dispatch(self, method: str) -> None:
         context = self.server.context
         try:
@@ -346,6 +356,12 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                         "config": context.settings.redacted(),
                     },
                 )
+            elif path == "/admin/tools" and method == "GET":
+                self._handle_tools()
+            elif path == "/admin/agents":
+                self._handle_agents(method, "")
+            elif path.startswith("/admin/agents/"):
+                self._handle_agents(method, path[len("/admin/agents/") :])
             elif path == "/admin/config/validate" and method == "POST":
                 self._handle_validate(context)
             elif path == "/admin/restart" and method == "POST":
@@ -428,6 +444,127 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Call not found"})
             return
         self._send_json(200, _call_payload(record))
+
+    def _handle_tools(self) -> None:
+        self._send_json(
+            200, {"tools": [asdict(definition) for definition in TOOL_DEFINITIONS.values()]}
+        )
+
+    def _handle_agents(self, method: str, suffix: str) -> None:
+        context = self.server.context
+        store = context.agent_store
+        if store is None:
+            self._send_json(503, {"error": "Agent management is not configured"})
+            return
+        if not suffix:
+            if method == "GET":
+                with context.agent_lock:
+                    agents = store.list()
+                self._send_json(200, {"agents": [asdict(agent) for agent in agents]})
+                return
+            if method == "POST":
+                payload = self._read_json_body()
+                if payload is None:
+                    return
+                fields, error = self._agent_payload(payload, creating=True)
+                if error:
+                    self._send_json(400, {"error": error})
+                    return
+                try:
+                    with context.agent_lock:
+                        agent = store.create(**fields)
+                except ConfigError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                self._send_json(201, asdict(agent))
+                return
+            self._send_json(404, {"error": "Not found"})
+            return
+        if "/" in suffix or len(suffix) > MAX_AGENT_SLUG_LENGTH:
+            self._send_json(404, {"error": "Not found"})
+            return
+        slug = suffix
+        if method == "GET":
+            with context.agent_lock:
+                agent = store.get(slug)
+            if agent is None:
+                self._send_json(404, {"error": "Agent not found"})
+                return
+            self._send_json(200, asdict(agent))
+            return
+        if method == "PATCH":
+            payload = self._read_json_body()
+            if payload is None:
+                return
+            fields, error = self._agent_payload(payload, creating=False)
+            if error:
+                self._send_json(400, {"error": error})
+                return
+            with context.agent_lock:
+                exists = store.get(slug) is not None
+                if not exists:
+                    agent = None
+                else:
+                    try:
+                        agent = store.update(slug, **fields)
+                    except ConfigError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
+            if agent is None:
+                self._send_json(404, {"error": "Agent not found"})
+                return
+            self._send_json(200, asdict(agent))
+            return
+        if method == "DELETE":
+            with context.agent_lock:
+                exists = store.get(slug) is not None
+                if exists:
+                    store.delete(slug)
+            if not exists:
+                self._send_json(404, {"error": "Agent not found"})
+                return
+            self._send_json(200, {"status": "deleted"})
+            return
+        self._send_json(404, {"error": "Not found"})
+
+    @staticmethod
+    def _agent_payload(
+        payload: dict[str, Any], *, creating: bool
+    ) -> tuple[dict[str, Any], str | None]:
+        allowed = {
+            "name",
+            "prompt",
+            "greeting",
+            "provider",
+            "voice",
+            "enabled",
+            "tools_policy",
+        }
+        if creating:
+            allowed.add("slug")
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            return {}, f"Unknown Agent field: {unknown[0]}"
+        if creating:
+            for required in ("slug", "name", "prompt", "greeting"):
+                if required not in payload:
+                    return {}, f"missing field {required}"
+        fields: dict[str, Any] = {}
+        for key, value in payload.items():
+            if key in {"slug", "name", "prompt", "greeting", "provider"}:
+                if not isinstance(value, str):
+                    return {}, f"{key} must be a string"
+            elif key == "voice":
+                if value is not None and not isinstance(value, str):
+                    return {}, "voice must be a string or null"
+            elif key == "enabled":
+                if not isinstance(value, bool):
+                    return {}, "enabled must be a boolean"
+            elif key == "tools_policy":
+                if not isinstance(value, dict):
+                    return {}, "tools_policy must be an object"
+            fields[key] = value
+        return fields, None
 
     @staticmethod
     def _query_int(
@@ -563,6 +700,7 @@ def build_admin_context(
     restart_callback: Callable[[], None] | None,
     resolve_env: Callable[[str], str | None] | None = None,
     call_store: CallStore | None = None,
+    agent_store: AgentStore | None = None,
 ) -> AdminContext:
     """Build the admin context, resolving credentials fail-closed."""
     from .config import require_env
@@ -586,6 +724,7 @@ def build_admin_context(
         log_buffer=log_buffer,
         call_registry=call_registry,
         call_store=call_store,
+        agent_store=agent_store,
         provider_checks=default_provider_checks(settings) if settings.service.admin_enabled else {},
         restart_callback=restart_callback,
         auth_user=user,

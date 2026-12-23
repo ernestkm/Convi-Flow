@@ -24,6 +24,7 @@ from conviflow.admin import (
 )
 from conviflow.config import FreeSWITCHConfig, ServiceConfig, Settings
 from conviflow.errors import ConviFlowError
+from conviflow.operator.agents import AgentStore
 from conviflow.operator.calls import CallStore
 
 CALL_A = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
@@ -448,6 +449,147 @@ class AdminCallsEndpointTests(unittest.TestCase):
             status, payload = self.request("GET", path)
             self.assertEqual(status, 503, path)
             self.assertIn("not configured", payload["error"])
+
+
+class AdminAgentEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = tempfile.TemporaryDirectory()
+        self.store = AgentStore(Path(self._directory.name) / "agents.db")
+        self.context = build_context(agent_store=self.store)
+        self.server = AdminServer("127.0.0.1", 0, self.context)
+        self.server.bind()
+        self.server.start()
+        self.port = self.server.port
+
+    def tearDown(self) -> None:
+        self.server.close()
+        self.store.close()
+        self._directory.cleanup()
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: bytes | None = None,
+        auth: str | None = "admin",
+    ) -> tuple[int, dict[str, object]]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        headers = {}
+        if auth == "admin":
+            headers["Authorization"] = basic_header("admin-user", "admin-pass")
+        elif auth is not None:
+            headers["Authorization"] = auth
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        payload = json.loads(response.read().decode("utf-8"))
+        connection.close()
+        return response.status, payload
+
+    def test_tools_endpoint_lists_definitions(self) -> None:
+        status, payload = self.request("GET", "/admin/tools")
+        self.assertEqual(status, 200)
+        names = [tool["name"] for tool in payload["tools"]]
+        self.assertEqual(names, ["transfer", "extension_status", "voicemail"])
+        self.assertIn("parameters", payload["tools"][0])
+
+    def test_agent_endpoints_require_credentials(self) -> None:
+        for method, path in (
+            ("GET", "/admin/agents"),
+            ("POST", "/admin/agents"),
+            ("GET", "/admin/agents/default"),
+            ("PATCH", "/admin/agents/default"),
+            ("DELETE", "/admin/agents/default"),
+        ):
+            status, _payload = self.request(method, path, auth=None)
+            self.assertEqual(status, 401, path)
+
+    def test_agents_fail_closed_when_unconfigured(self) -> None:
+        self.context.agent_store = None
+        for method, path in (
+            ("GET", "/admin/agents"),
+            ("POST", "/admin/agents"),
+            ("GET", "/admin/agents/default"),
+        ):
+            status, payload = self.request(method, path, body=b"{}")
+            self.assertEqual(status, 503, path)
+            self.assertIn("not configured", payload["error"])
+
+    def test_agent_crud_round_trip(self) -> None:
+        create = {
+            "slug": "dispatch",
+            "name": "Dispatch",
+            "prompt": "Route calls.",
+            "greeting": "Dispatch.",
+            "tools_policy": {"transfer": {"mode": "selected", "destinations": ["1001"]}},
+        }
+        status, payload = self.request("POST", "/admin/agents", body=json.dumps(create).encode())
+        self.assertEqual(status, 201)
+        self.assertEqual(payload["slug"], "dispatch")
+        self.assertEqual(payload["tools_policy"], create["tools_policy"])
+
+        status, payload = self.request("GET", "/admin/agents")
+        self.assertEqual(status, 200)
+        self.assertEqual([agent["slug"] for agent in payload["agents"]], ["dispatch"])
+
+        status, payload = self.request("GET", "/admin/agents/dispatch")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["name"], "Dispatch")
+
+        status, payload = self.request(
+            "PATCH",
+            "/admin/agents/dispatch",
+            body=json.dumps({"name": "Dispatch 2", "enabled": False}).encode(),
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["name"], "Dispatch 2")
+        self.assertFalse(payload["enabled"])
+
+        status, payload = self.request("DELETE", "/admin/agents/dispatch")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["status"], "deleted")
+        status, _payload = self.request("GET", "/admin/agents/dispatch")
+        self.assertEqual(status, 404)
+
+    def test_agent_create_rejects_invalid_payloads(self) -> None:
+        base = {"slug": "a", "name": "A", "prompt": "p", "greeting": "g"}
+        cases = [
+            ({key: value for key, value in base.items() if key != "slug"}, "slug"),
+            ({**base, "unknown": True}, "Unknown Agent field"),
+            ({**base, "name": 5}, "name"),
+            ({**base, "enabled": "yes"}, "enabled"),
+            ({**base, "tools_policy": {"dial": {}}}, "Unknown tool"),
+            ({**base, "tools_policy": ["transfer"]}, "tools_policy"),
+        ]
+        for payload, message in cases:
+            with self.subTest(payload=payload):
+                status, response = self.request(
+                    "POST", "/admin/agents", body=json.dumps(payload).encode()
+                )
+                self.assertEqual(status, 400)
+                self.assertIn(message, response["error"])
+
+    def test_agent_update_rejects_invalid_and_missing(self) -> None:
+        self.store.create(slug="a", name="A", prompt="p", greeting="g")
+        status, payload = self.request(
+            "PATCH", "/admin/agents/a", body=json.dumps({"tools_policy": {"dial": {}}}).encode()
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("Unknown tool", payload["error"])
+        status, _payload = self.request(
+            "PATCH", "/admin/agents/ghost", body=json.dumps({"name": "X"}).encode()
+        )
+        self.assertEqual(status, 404)
+        status, _payload = self.request("DELETE", "/admin/agents/ghost")
+        self.assertEqual(status, 404)
+
+    def test_agent_routes_reject_unknown_methods_and_paths(self) -> None:
+        status, _payload = self.request("POST", "/admin/agents/a/extra", body=b"{}")
+        self.assertEqual(status, 404)
+        status, _payload = self.request("GET", "/admin/tools/extra")
+        self.assertEqual(status, 404)
 
 
 class ConfigAdminValidationTests(unittest.TestCase):

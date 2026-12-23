@@ -34,21 +34,36 @@ LOGGER = logging.getLogger("convi_ui")
 MAX_REQUEST_BODY_BYTES = MAX_CONFIG_BYTES
 
 PROXY_GET_PATHS = frozenset(
-    {"/admin/health", "/admin/status", "/admin/logs", "/admin/config", "/admin/calls"}
+    {
+        "/admin/health",
+        "/admin/status",
+        "/admin/logs",
+        "/admin/config",
+        "/admin/calls",
+        "/admin/tools",
+        "/admin/agents",
+    }
 )
-PROXY_POST_PATHS = frozenset({"/admin/config/validate", "/admin/restart"})
+PROXY_POST_PATHS = frozenset({"/admin/config/validate", "/admin/restart", "/admin/agents"})
 CALL_HISTORY_PATH_RE = re.compile(
     r"^/admin/calls/(?:summary|"
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
 )
+AGENT_PATH_RE = re.compile(r"^/admin/agents/[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$")
 
 
 def _proxy_allowed(method: str, target: str) -> bool:
-    """Allowlist exact admin routes plus read-only call-history lookups."""
+    """Allowlist exact admin routes plus bounded per-resource lookups."""
     if method == "GET":
-        return target in PROXY_GET_PATHS or bool(CALL_HISTORY_PATH_RE.fullmatch(target))
+        return (
+            target in PROXY_GET_PATHS
+            or bool(CALL_HISTORY_PATH_RE.fullmatch(target))
+            or bool(AGENT_PATH_RE.fullmatch(target))
+        )
     if method == "POST":
         return target in PROXY_POST_PATHS
+    if method in {"PATCH", "DELETE"}:
+        return bool(AGENT_PATH_RE.fullmatch(target))
     return False
 
 SECURITY_HEADERS = {
@@ -315,7 +330,7 @@ def create_app(
 
     # -- allowlisted admin API proxy --------------------------------------
 
-    @app.api_route("/admin/{path:path}", methods=["GET", "POST"])
+    @app.api_route("/admin/{path:path}", methods=["GET", "POST", "PATCH", "DELETE"])
     async def proxy(path: str, request: Request) -> Response:
         _require_user(request)
         target = f"/admin/{path}"

@@ -103,8 +103,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (260 Python tests
-and 60 subtests, plus 8 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (269 Python tests
+and 66 subtests, plus 10 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -151,11 +151,12 @@ against the admin credentials, proxies bounded admin-API reads including call
 history, and applies configuration through the engine admin API (validate,
 atomic write, controlled restart). It ships as an optional `admin-ui` Compose
 profile service bound to loopback; the engine deployment itself stays headless
-unless that profile is started. Call History is the first capability-linked
-page and reads the engine's authenticated `/admin/calls` endpoints directly;
-the separate `conviflow.operator` service on loopback 8088 remains a local
-JSON/HTML data surface and is not proxied by the console. Remaining pages
-(tools/agents and realtime providers) land as those engine capabilities ship.
+unless that profile is started. Call History, Agents, and Tools are the
+capability-linked pages delivered so far, reading the engine's authenticated
+`/admin/calls`, `/admin/agents`, and `/admin/tools` endpoints directly; the
+separate `conviflow.operator` service on loopback 8088 remains a local
+JSON/HTML data surface and is not proxied by the console. Realtime-provider
+pages land as those engine capabilities ship.
 The full menu of upstream features under consideration, with effort
 estimates, is in the
 [upstream feature gap analysis](docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md).
