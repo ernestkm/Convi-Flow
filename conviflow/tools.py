@@ -87,7 +87,12 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
         description="Transfer the call to the configured voicemail destination.",
         parameters={
             "type": "object",
-            "properties": {},
+            "properties": {
+                "extension": {
+                    "type": "string",
+                    "description": "Optional; must match the configured voicemail extension.",
+                }
+            },
             "additionalProperties": False,
         },
     ),
@@ -446,9 +451,15 @@ class ToolRegistry:
     def _execute_voicemail(
         self, arguments: Mapping[str, Any], context: ToolContext
     ) -> dict[str, Any]:
-        if arguments:
-            raise ToolError(f"Unknown voicemail argument: {sorted(arguments)[0]}")
+        unknown = sorted(set(arguments) - {"extension"})
+        if unknown:
+            raise ToolError(f"Unknown voicemail argument: {unknown[0]}")
         policy = self.policy[VOICEMAIL_TOOL]
+        requested = arguments.get("extension")
+        if requested is not None and requested != policy["extension"]:
+            raise ToolError(
+                f"Voicemail extension {requested!r} is not allowed by this Agent's policy"
+            )
         context.esl.transfer(
             context.call_uuid,
             policy["extension"],

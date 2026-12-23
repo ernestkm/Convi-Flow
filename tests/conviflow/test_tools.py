@@ -401,8 +401,15 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertTrue(result["handoff"])
         self.assertEqual(result["destination"], "1001")
 
-    def test_voicemail_rejects_arguments(self) -> None:
+    def test_voicemail_accepts_only_the_configured_extension_argument(self) -> None:
         registry = ToolRegistry({VOICEMAIL_TOOL: {"extension": "1001"}})
+        telephony = FakeTelephony()
+        registry.execute("voicemail", {"extension": "1001"}, context(telephony))
+        self.assertEqual(
+            telephony.transfers, [(CALL_UUID, "1001", "aleg", None, None)]
+        )
+        with self.assertRaisesRegex(ToolError, "not allowed"):
+            registry.execute("voicemail", {"extension": "1002"}, context(FakeTelephony()))
         with self.assertRaisesRegex(ToolError, "Unknown voicemail argument"):
             registry.execute("voicemail", {"mailbox": "1001"}, context(FakeTelephony()))
 
