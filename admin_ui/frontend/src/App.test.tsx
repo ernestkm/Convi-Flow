@@ -395,6 +395,7 @@ describe('App routing', () => {
                         tools: [
                             { name: 'transfer', description: 'Transfer.', parameters: {} },
                             { name: 'extension_status', description: 'Status.', parameters: {} },
+                            { name: 'send_dtmf', description: 'DTMF.', parameters: {} },
                             { name: 'http_lookup', description: 'Lookup.', parameters: {} },
                         ],
                     });
@@ -433,6 +434,7 @@ describe('App routing', () => {
         await userEvent.type(screen.getByLabelText('Greeting'), 'Sales here.');
         await userEvent.click(screen.getByRole('checkbox', { name: /transfer/ }));
         await userEvent.type(screen.getByLabelText('Transfer destinations'), '1001, 1002');
+        await userEvent.click(screen.getByRole('checkbox', { name: /send_dtmf/ }));
         await userEvent.click(screen.getByRole('checkbox', { name: /http_lookup/ }));
         await userEvent.click(screen.getByLabelText('HTTP endpoints'));
         await userEvent.paste('order_status=https://api.example.test/orders/{order_id}');
@@ -446,6 +448,7 @@ describe('App routing', () => {
                     name: 'Sales',
                     tools_policy: {
                         transfer: { mode: 'selected', destinations: ['1001', '1002'] },
+                        send_dtmf: {},
                         http_lookup: {
                             endpoints: {
                                 order_status: 'https://api.example.test/orders/{order_id}',

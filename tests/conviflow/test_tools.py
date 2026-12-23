@@ -11,6 +11,7 @@ from conviflow.http import HttpResponse
 from conviflow.tools import (
     EXTENSION_STATUS_TOOL,
     HTTP_LOOKUP_TOOL,
+    SEND_DTMF_TOOL,
     TRANSFER_TOOL,
     VOICEMAIL_TOOL,
     ToolContext,
@@ -34,6 +35,7 @@ class FakeTelephony:
     ) -> None:
         self.transfers: list[tuple[str, str, str, str | None, str | None]] = []
         self.voicemails: list[tuple[str, str, str, str]] = []
+        self.dtmf: list[tuple[str, str]] = []
         self.status_lookups: list[tuple[str, str, str | None]] = []
         self.status = status or ExtensionStatus(
             extension="1001",
@@ -75,6 +77,11 @@ class FakeTelephony:
         if self.error is not None:
             raise self.error
         self.voicemails.append((call_uuid, mailbox, domain, profile))
+
+    def send_dtmf(self, call_uuid: str, digits: str) -> None:
+        if self.error is not None:
+            raise self.error
+        self.dtmf.append((call_uuid, digits))
 
 
 def context(telephony: FakeTelephony) -> ToolContext:
@@ -136,6 +143,11 @@ class ToolsPolicyTests(unittest.TestCase):
     def test_extension_status_rejects_options(self) -> None:
         with self.assertRaisesRegex(ConfigError, "Unknown extension_status option"):
             validate_tools_policy({"extension_status": {"profile": "internal"}})
+
+    def test_send_dtmf_policy_takes_no_options(self) -> None:
+        self.assertEqual(validate_tools_policy({"send_dtmf": {}}), {"send_dtmf": {}})
+        with self.assertRaisesRegex(ConfigError, "Unknown send_dtmf option"):
+            validate_tools_policy({"send_dtmf": {"max_digits": 4}})
 
     def test_voicemail_policy_normalizes(self) -> None:
         self.assertEqual(
@@ -345,6 +357,22 @@ class ToolRegistryTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 with self.assertRaisesRegex(ToolError, message):
                     registry.execute("voicemail", arguments, context(FakeTelephony()))
+
+    def test_send_dtmf_executes_and_validates(self) -> None:
+        telephony = FakeTelephony()
+        registry = ToolRegistry({SEND_DTMF_TOOL: {}})
+        registry.execute("send_dtmf", {"digits": "12#w"}, context(telephony))
+        self.assertEqual(telephony.dtmf, [(CALL_UUID, "12#w")])
+        for arguments, message in (
+            ({}, "DTMF"),
+            ({"digits": ""}, "DTMF"),
+            ({"digits": "12\r\napi status"}, "DTMF"),
+            ({"digits": "x"}, "DTMF"),
+            ({"digits": "1", "count": 2}, "Unknown send_dtmf argument"),
+        ):
+            with self.subTest(arguments=arguments):
+                with self.assertRaisesRegex(ToolError, message):
+                    registry.execute("send_dtmf", arguments, context(telephony))
 
     def http_context(self, http: FakeHttpClient) -> ToolContext:
         return ToolContext(

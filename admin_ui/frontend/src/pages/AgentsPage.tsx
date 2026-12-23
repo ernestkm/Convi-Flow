@@ -23,6 +23,7 @@ interface AgentForm {
     voicemailMode: Mode;
     voicemailMailboxes: string;
     voicemailProfile: string;
+    sendDtmfEnabled: boolean;
     httpLookupEnabled: boolean;
     httpLookupEndpoints: string;
     httpLookupTimeout: string;
@@ -44,6 +45,7 @@ const EMPTY_FORM: AgentForm = {
     voicemailMode: 'selected',
     voicemailMailboxes: '',
     voicemailProfile: 'default',
+    sendDtmfEnabled: false,
     httpLookupEnabled: false,
     httpLookupEndpoints: '',
     httpLookupTimeout: '5',
@@ -72,6 +74,7 @@ function policyFromForm(form: AgentForm): ToolsPolicy {
             profile: form.voicemailProfile.trim() || 'default',
         };
     }
+    if (form.sendDtmfEnabled) policy.send_dtmf = {};
     if (form.httpLookupEnabled) {
         const endpoints: Record<string, string> = {};
         for (const line of form.httpLookupEndpoints
@@ -128,6 +131,7 @@ function formFromAgent(agent: Agent): AgentForm {
         voicemailMode: voicemail.mode ?? 'selected',
         voicemailMailboxes: (voicemail.mailboxes ?? []).join(', '),
         voicemailProfile: voicemail.profile ?? 'default',
+        sendDtmfEnabled: 'send_dtmf' in policy,
         httpLookupEnabled: 'http_lookup' in policy,
         httpLookupEndpoints: Object.entries(httpLookup.endpoints ?? {})
             .map(([name, url]) => `${name}=${url}`)
@@ -556,6 +560,18 @@ export default function AgentsPage() {
                                     </div>
                                 ) : null}
                             </div>
+
+                            <label className="flex items-center gap-2 text-sm text-foreground">
+                                <input
+                                    type="checkbox"
+                                    checked={form.sendDtmfEnabled}
+                                    onChange={(event) =>
+                                        update('sendDtmfEnabled', event.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded border-border"
+                                />
+                                send_dtmf {toolNames.has('send_dtmf') ? '' : '(unavailable)'}
+                            </label>
 
                             <div className="space-y-2">
                                 <label className="flex items-center gap-2 text-sm text-foreground">

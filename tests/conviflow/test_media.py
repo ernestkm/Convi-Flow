@@ -648,6 +648,18 @@ class ESLConfigTests(unittest.TestCase):
         )
         self.assertNotIn("leg=side", commands)
 
+    def test_send_dtmf_command_and_validation(self) -> None:
+        fake = FakeSocket(b"+OK accepted\r\n\r\n+OK\r\n\r\n" * 2)
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=lambda _address, _timeout: fake)
+            client.connect()
+            client.send_dtmf(CALL_UUID, "12#w")
+            for digits in ("", "12\r\napi status", "x", "1" * 65):
+                with self.subTest(digits=digits):
+                    with self.assertRaisesRegex(CallControlError, "DTMF"):
+                        client.send_dtmf(CALL_UUID, digits)
+        self.assertIn(f"api uuid_send_dtmf {CALL_UUID} 12#w", b"".join(fake.sent).decode())
+
     def test_voicemail_sets_channel_variables_and_transfers_inline(self) -> None:
         replies = [b"+OK accepted\r\n\r\n"] + [
             b"+OK accepted\r\n\r\n+OK\r\n\r\n"

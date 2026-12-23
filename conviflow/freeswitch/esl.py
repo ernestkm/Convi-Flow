@@ -23,6 +23,7 @@ SocketFactory = Callable[[tuple[str, int], float], Any]
 DESTINATION_PATTERN = re.compile(r"[0-9A-Za-z*#+][0-9A-Za-z*#+_.-]{0,63}")
 CONTEXT_PATTERN = re.compile(r"[0-9A-Za-z_.-]{1,64}")
 DOMAIN_PATTERN = re.compile(r"[0-9A-Za-z](?:[0-9A-Za-z.-]{0,251}[0-9A-Za-z])?")
+DTMF_PATTERN = re.compile(r"[0-9A-Da-d*#wW]{1,64}")
 TRANSFER_LEGS = {"aleg": None, "bleg": "-bleg", "both": "-both"}
 
 
@@ -287,6 +288,15 @@ class ESLClient:
             extension=user, domain=domain_value, contact=text, registered=True
         )
 
+    def send_dtmf(self, call_uuid: str, digits: str) -> None:
+        """Send DTMF digits to a call (0-9, A-D, *, #, w, W)."""
+        uuid_value = _require_call_uuid(call_uuid)
+        if not isinstance(digits, str) or DTMF_PATTERN.fullmatch(digits) is None:
+            raise CallControlError(
+                "DTMF digits must be 1-64 characters of 0-9, A-D, *, #, w, or W"
+            )
+        self._require_ok(self.api(f"uuid_send_dtmf {uuid_value} {digits}"))
+
     def voicemail(
         self,
         call_uuid: str,
@@ -420,6 +430,7 @@ class ESLClient:
 EventHeaders = ESLEvent
 
 __all__ = [
+    "DTMF_PATTERN",
     "ESLClient",
     "ESLCommand",
     "ESLEvent",

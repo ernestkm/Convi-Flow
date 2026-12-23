@@ -15,12 +15,18 @@ from typing import Any, Mapping, Protocol
 from urllib.parse import quote, urlparse
 
 from .errors import ConfigError, ProviderError, ToolError
-from .freeswitch.esl import CONTEXT_PATTERN, DESTINATION_PATTERN, ExtensionStatus
+from .freeswitch.esl import (
+    CONTEXT_PATTERN,
+    DESTINATION_PATTERN,
+    DTMF_PATTERN,
+    ExtensionStatus,
+)
 from .http import HttpClient, UrllibHttpClient
 
 TRANSFER_TOOL = "transfer"
 EXTENSION_STATUS_TOOL = "extension_status"
 VOICEMAIL_TOOL = "voicemail"
+SEND_DTMF_TOOL = "send_dtmf"
 HTTP_LOOKUP_TOOL = "http_lookup"
 MAX_TRANSFER_DESTINATIONS = 64
 MAX_VOICEMAIL_MAILBOXES = 64
@@ -92,6 +98,21 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             "additionalProperties": False,
         },
     ),
+    SEND_DTMF_TOOL: ToolDefinition(
+        name=SEND_DTMF_TOOL,
+        description="Send DTMF digits to the call (for IVRs or extension entry).",
+        parameters={
+            "type": "object",
+            "properties": {
+                "digits": {
+                    "type": "string",
+                    "description": "1-64 characters of 0-9, A-D, *, #, w, or W.",
+                }
+            },
+            "required": ["digits"],
+            "additionalProperties": False,
+        },
+    ),
     HTTP_LOOKUP_TOOL: ToolDefinition(
         name=HTTP_LOOKUP_TOOL,
         description="Look up data from an operator-approved HTTP endpoint.",
@@ -140,6 +161,8 @@ class TelephonyTools(Protocol):
         *,
         profile: str = DEFAULT_VOICEMAIL_PROFILE,
     ) -> None: ...
+
+    def send_dtmf(self, call_uuid: str, digits: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -280,6 +303,10 @@ def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]
         return {}
     if name == VOICEMAIL_TOOL:
         return _validate_voicemail_options(options)
+    if name == SEND_DTMF_TOOL:
+        if options:
+            raise ConfigError(f"Unknown send_dtmf option: {sorted(options)[0]}")
+        return {}
     if name == HTTP_LOOKUP_TOOL:
         return _validate_http_lookup_options(options)
     raise ConfigError(f"Unknown tool {name!r} in tools policy")
@@ -339,6 +366,8 @@ class ToolRegistry:
             return self._execute_voicemail(arguments, context)
         if name == HTTP_LOOKUP_TOOL:
             return self._execute_http_lookup(arguments, context)
+        if name == SEND_DTMF_TOOL:
+            return self._execute_send_dtmf(arguments, context)
         raise ToolError(f"Unknown tool {name!r}")
 
     def _execute_transfer(
@@ -431,6 +460,20 @@ class ToolRegistry:
             "mailbox": mailbox,
         }
 
+    def _execute_send_dtmf(
+        self, arguments: Mapping[str, Any], context: ToolContext
+    ) -> dict[str, Any]:
+        unknown = sorted(set(arguments) - {"digits"})
+        if unknown:
+            raise ToolError(f"Unknown send_dtmf argument: {unknown[0]}")
+        digits = arguments.get("digits")
+        if not isinstance(digits, str) or DTMF_PATTERN.fullmatch(digits) is None:
+            raise ToolError(
+                "DTMF digits must be 1-64 characters of 0-9, A-D, *, #, w, or W"
+            )
+        context.esl.send_dtmf(context.call_uuid, digits)
+        return {"tool": SEND_DTMF_TOOL, "status": "ok"}
+
     def _execute_http_lookup(
         self, arguments: Mapping[str, Any], context: ToolContext
     ) -> dict[str, Any]:
@@ -506,6 +549,7 @@ class ToolRegistry:
 __all__ = [
     "EXTENSION_STATUS_TOOL",
     "HTTP_LOOKUP_TOOL",
+    "SEND_DTMF_TOOL",
     "TOOL_DEFINITIONS",
     "TRANSFER_TOOL",
     "VOICEMAIL_TOOL",
