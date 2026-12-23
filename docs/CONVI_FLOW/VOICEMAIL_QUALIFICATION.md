@@ -46,7 +46,12 @@ and delete it. This needs a test call window and an approved caller/extension.
   `Transfer null/null to inline[voicemail@default]`, `EXECUTE voicemail()`, and
   played the unavailable greeting. The channel was killed during the greeting,
   so this path did not deposit a message.
-- A full deposit from a real caller is still outstanding.
+- A real caller (registered extension `1002`) reached the `1001` voicemail flow
+  and recorded a 60-second message. The caller hung up before the save step, so
+  `vm_boxcount` stayed `0` and the recording was left as an orphan file
+  (`msg_a7a32aac-...wav`) instead of a mailbox message.
+- A full saved deposit is still outstanding: call again and press the save key
+  before hanging up.
 
 ## Test procedure once provisioned
 
