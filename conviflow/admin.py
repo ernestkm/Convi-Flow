@@ -131,10 +131,12 @@ class CallRegistry:
         for call in calls:
             # Read the live call UUID: metadata usually arrives after connect.
             call_uuid = getattr(call.get("media"), "call_uuid", None)
+            agent_slug = getattr(call.get("media"), "agent_slug", None)
             started_at = call.get("started_at") or now
             result.append(
                 {
                     "call_uuid": call_uuid if isinstance(call_uuid, str) else None,
+                    "agent_slug": agent_slug if isinstance(agent_slug, str) else None,
                     "remote": call.get("remote"),
                     "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started_at)),
                     "age_sec": round(max(0.0, now - started_at), 1),

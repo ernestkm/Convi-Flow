@@ -40,6 +40,7 @@ class MediaSession:
         self.connection = connection
         self.binary_playback = binary_playback
         self.call_uuid = call_uuid
+        self.agent_slug: str | None = None
         self.request_path: str | None = None
         self.idle_timeout_sec = idle_timeout_sec
         self.sample_rate = sample_rate

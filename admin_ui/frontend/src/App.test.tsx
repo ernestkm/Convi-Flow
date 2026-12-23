@@ -103,6 +103,35 @@ describe('App routing', () => {
         expect(screen.getByText('No active calls.')).toBeInTheDocument();
     });
 
+    it('shows the serving Agent for active calls', async () => {
+        const statusPayload = {
+            ...STATUS_PAYLOAD,
+            calls: {
+                active: [
+                    {
+                        call_uuid: '6d5649b7-badf-47da-befd-5c56e1d06fb7',
+                        agent_slug: 'sales',
+                        remote: '127.0.0.1:5060',
+                        started_at: '2026-12-01T10:00:00+00:00',
+                        age_sec: 12,
+                    },
+                ],
+                count: 1,
+            },
+        };
+        const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+            const url = String(input);
+            if (url === '/auth/session') {
+                return jsonResponse({ authenticated: true, user: 'admin' });
+            }
+            if (url.startsWith('/admin/status')) return jsonResponse(statusPayload);
+            return jsonResponse({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/');
+        expect(await screen.findByText(/sales · 127\.0\.0\.1:5060/)).toBeInTheDocument();
+    });
+
     it('loads the configuration file editor for an authenticated operator', async () => {
         const fetchMock = vi.fn().mockImplementation(async (input: string) => {
             const url = String(input);

@@ -239,6 +239,7 @@ class ConviFlowService:
                 LOGGER.info("Media peer closed before handshake completed")
                 return
             agent = self._agent_for(self._requested_agent_slug(media.request_path))
+            media.agent_slug = agent.slug if agent is not None else None
             tools = self._tools_for(agent)
             recorder = self._recorder_for(agent)
             telephony = (

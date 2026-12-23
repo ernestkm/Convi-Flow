@@ -10,6 +10,7 @@ export interface ServiceStatus {
     calls: {
         active: Array<{
             call_uuid: string | null;
+            agent_slug: string | null;
             remote: string | null;
             started_at: string;
             age_sec: number;

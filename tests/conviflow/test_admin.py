@@ -148,9 +148,12 @@ class CallRegistryTests(unittest.TestCase):
         token = registry.add(media)
         self.assertEqual(len(registry.snapshot()), 1)
         self.assertIsNone(registry.snapshot()[0]["call_uuid"])
+        self.assertIsNone(registry.snapshot()[0]["agent_slug"])
         media.call_uuid = "e46e5e1e-6a1a-4f3e-9d3a-2f8f6d1e4b77"
+        media.agent_slug = "reception"
         snapshot = registry.snapshot()
         self.assertEqual(snapshot[0]["call_uuid"], "e46e5e1e-6a1a-4f3e-9d3a-2f8f6d1e4b77")
+        self.assertEqual(snapshot[0]["agent_slug"], "reception")
         self.assertEqual(snapshot[0]["remote"], "127.0.0.1:5060")
         registry.remove(token)
         self.assertEqual(registry.snapshot(), [])

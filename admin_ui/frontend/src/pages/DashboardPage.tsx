@@ -110,6 +110,7 @@ export default function DashboardPage() {
                                     {call.call_uuid ?? 'pending metadata'}
                                 </span>
                                 <span className="text-muted-foreground">
+                                    {call.agent_slug ? `${call.agent_slug} · ` : ''}
                                     {call.remote ?? 'unknown'} · {formatUptime(call.age_sec)}
                                 </span>
                             </li>
