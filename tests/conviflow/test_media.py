@@ -21,6 +21,7 @@ from conviflow.media.session import MediaSession
 from conviflow.media.websocket import (
     MAX_CONTROL_FRAME_BYTES,
     WebSocketConnection,
+    WebSocketFrame,
     decode_frame,
     encode_binary_frame,
     encode_text_frame,
@@ -34,10 +35,10 @@ MODULE_MESSAGES = json.loads(
 )
 
 
-def encode_client_frame(payload: str | bytes, opcode: int = 0x1) -> bytes:
+def encode_client_frame(payload: str | bytes, opcode: int = 0x1, fin: bool = True) -> bytes:
     data = payload.encode("utf-8") if isinstance(payload, str) else payload
     mask = b"\x01\x02\x03\x04"
-    header = bytearray([0x80 | opcode])
+    header = bytearray([(0x80 if fin else 0x00) | opcode])
     if len(data) < 126:
         header.append(0x80 | len(data))
     elif len(data) < 65536:
@@ -81,6 +82,54 @@ class DummyConnection:
 
     def close(self, reason: str = "normal") -> None:
         self.closes.append(reason)
+
+
+class BrokenConnection(DummyConnection):
+    """Connection whose peer has gone away: every send raises."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+        self.attempts = 0
+
+    def send_text(self, payload: str) -> None:
+        self.attempts += 1
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def send_binary(self, payload: bytes) -> None:
+        self.attempts += 1
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+class StubSocket:
+    def settimeout(self, _timeout: float) -> None:
+        return None
+
+
+class ResetOnRecvConnection:
+    def __init__(self) -> None:
+        self.sock = StubSocket()
+
+    def recv_frame(self) -> None:
+        raise ConnectionResetError(104, "Connection reset by peer")
+
+    def close(self, reason: str = "normal") -> None:
+        return None
+
+
+class PingSendFailureConnection:
+    def __init__(self) -> None:
+        self.sock = StubSocket()
+        self.sent_pongs = 0
+
+    def recv_frame(self) -> WebSocketFrame:
+        return WebSocketFrame(opcode=0x9, payload=b"ping")
+
+    def send_frame(self, payload: bytes, opcode: int = 0x2) -> None:
+        self.sent_pongs += 1
+        raise BrokenPipeError(32, "Broken pipe")
+
+    def close(self, reason: str = "normal") -> None:
+        return None
 
 
 class WebSocketTests(unittest.TestCase):
@@ -210,6 +259,18 @@ class MediaSessionTests(unittest.TestCase):
         self.assertEqual(message["type"], MODULE_MESSAGES["playAudio"]["type"])
         self.assertEqual(message["data"]["audioContent"], base64.b64encode(b"\x03\x00").decode())
 
+    def test_playback_uses_configured_sample_rate(self) -> None:
+        connection = DummyConnection([])
+        session = MediaSession(connection, binary_playback=True, sample_rate=8000)
+        session.play_pcm(b"\x01\x00" * 2000)
+        self.assertEqual([len(chunk) for chunk in connection.binary], [1600, 1600, 800])
+
+        json_connection = DummyConnection([])
+        json_session = MediaSession(json_connection, binary_playback=False, sample_rate=8000)
+        json_session.play_pcm(b"\x03\x00")
+        message = json.loads(json_connection.texts[0])
+        self.assertEqual(message["data"]["sampleRate"], 8000)
+
     def test_control_messages_and_kill(self) -> None:
         connection = DummyConnection([])
         session = MediaSession(connection, binary_playback=True, call_uuid=CALL_UUID)
@@ -221,6 +282,85 @@ class MediaSessionTests(unittest.TestCase):
         self.assertEqual(payloads[1]["type"], MODULE_MESSAGES["mark"]["type"])
         self.assertEqual(payloads[2]["type"], MODULE_MESSAGES["clearMarks"]["type"])
         self.assertEqual(payloads[0]["callUuid"], CALL_UUID)
+
+    def test_play_pcm_tolerates_closed_peer(self) -> None:
+        connection = BrokenConnection()
+        session = MediaSession(connection, binary_playback=True)
+        session.play_pcm(b"\x01\x00" * 4000)
+        self.assertTrue(session.closed)
+        session.play_pcm(b"\x02\x00")
+        self.assertEqual(connection.attempts, 1)
+
+    def test_control_messages_tolerate_closed_peer(self) -> None:
+        connection = BrokenConnection()
+        session = MediaSession(connection, binary_playback=False)
+        session.kill_audio()
+        self.assertTrue(session.closed)
+        session.kill_audio()
+        session.mark("greeting")
+        self.assertEqual(connection.attempts, 1)
+
+    def test_fragmented_client_message_is_reassembled(self) -> None:
+        connection = WebSocketConnection(
+            FakeSocket(
+                handshake_request()
+                + encode_client_frame("hel", opcode=0x1, fin=False)
+                + encode_client_frame("lo", opcode=0x0)
+            )
+        )
+        connection.handshake("/media")
+        frame = connection.recv_frame()
+        self.assertEqual((frame.opcode, frame.payload, frame.fin), (0x1, b"hello", True))
+
+    def test_fragmented_binary_message_is_reassembled(self) -> None:
+        connection = WebSocketConnection(
+            FakeSocket(
+                handshake_request()
+                + encode_client_frame(b"\x01\x02", opcode=0x2, fin=False)
+                + encode_client_frame(b"\x03", opcode=0x0, fin=False)
+                + encode_client_frame(b"\x04", opcode=0x0)
+            )
+        )
+        connection.handshake("/media")
+        frame = connection.recv_frame()
+        self.assertEqual((frame.opcode, frame.payload), (0x2, b"\x01\x02\x03\x04"))
+
+    def test_fragmented_message_size_is_capped(self) -> None:
+        connection = WebSocketConnection(
+            FakeSocket(
+                handshake_request()
+                + encode_client_frame(b"x" * 6, opcode=0x1, fin=False)
+                + encode_client_frame(b"y" * 6, opcode=0x0)
+            )
+        )
+        connection.handshake("/media")
+        with patch("conviflow.media.websocket.MAX_FRAME_BYTES", 10):
+            with self.assertRaisesRegex(MediaProtocolError, "too large"):
+                connection.recv_frame()
+
+    def test_continuation_without_started_message_is_rejected(self) -> None:
+        connection = WebSocketConnection(
+            FakeSocket(handshake_request() + encode_client_frame("x", opcode=0x0))
+        )
+        connection.handshake("/media")
+        with self.assertRaisesRegex(MediaProtocolError, "continuation"):
+            connection.recv_frame()
+
+    def test_live_loop_treats_connection_reset_as_peer_close(self) -> None:
+        connection = ResetOnRecvConnection()
+        session = MediaSession(connection)  # type: ignore[arg-type]
+        with self.assertLogs("conviflow.media.session", level="INFO") as captured:
+            session.run(on_audio=lambda _pcm: None, on_event=lambda _event: None)
+        self.assertTrue(session.closed)
+        self.assertIn("Media peer closed", "\n".join(captured.output))
+
+    def test_live_loop_treats_pong_send_failure_as_peer_close(self) -> None:
+        connection = PingSendFailureConnection()
+        session = MediaSession(connection)  # type: ignore[arg-type]
+        with self.assertLogs("conviflow.media.session", level="INFO"):
+            session.run(on_audio=lambda _pcm: None, on_event=lambda _event: None)
+        self.assertTrue(session.closed)
+        self.assertEqual(connection.sent_pongs, 1)
 
     def test_live_loop_rejects_unmasked_client_frames(self) -> None:
         connection = WebSocketConnection(FakeSocket(handshake_request() + encode_text_frame("status")))
@@ -384,6 +524,42 @@ class ESLConfigTests(unittest.TestCase):
             commands,
         )
         self.assertIn(f"uuid_audio_fork {CALL_UUID} stop", commands)
+
+    def test_hangup_tolerates_already_cleared_channel(self) -> None:
+        replies = [
+            b"auth/request\r\n\r\n+OK accepted\r\n\r\n",
+            b"auth/request\r\n\r\n-ERR No Such Channel\r\n\r\n",
+        ]
+        sockets: list[FakeSocket] = []
+
+        def factory(_address: tuple[str, int], _timeout: float) -> FakeSocket:
+            sock = FakeSocket(replies[len(sockets)])
+            sockets.append(sock)
+            return sock
+
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=factory)
+            client.connect()
+            client.hangup(CALL_UUID)
+        self.assertEqual(sockets[1].sent[-1], f"api uuid_kill {CALL_UUID}\n\n".encode())
+
+    def test_hangup_still_raises_for_other_api_errors(self) -> None:
+        replies = [
+            b"auth/request\r\n\r\n+OK accepted\r\n\r\n",
+            b"auth/request\r\n\r\n-ERR Invalid command\r\n\r\n",
+        ]
+        sockets: list[FakeSocket] = []
+
+        def factory(_address: tuple[str, int], _timeout: float) -> FakeSocket:
+            sock = FakeSocket(replies[len(sockets)])
+            sockets.append(sock)
+            return sock
+
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=factory)
+            client.connect()
+            with self.assertRaisesRegex(CallControlError, "Invalid command"):
+                client.hangup(CALL_UUID)
 
     def test_audio_fork_is_fail_closed_when_unavailable(self) -> None:
         client = ESLClient(

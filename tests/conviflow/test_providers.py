@@ -105,6 +105,35 @@ class VoiceStudioSpeechTests(unittest.TestCase):
         self.assertEqual(len(client.calls), 3)
         sleep.assert_called_once_with(0.5)
 
+    def test_rate_limited_stt_retry_hint_is_capped_for_the_media_thread(self) -> None:
+        config = voice_config(request_attempts=2, retry_delay_sec=0.5)
+        client = FakeHttpClient(
+            [
+                ProviderError(
+                    'Upstream HTTP 429 from http://127.0.0.1:3900/v1/audio/speech: '
+                    '{"error":{"message":"worker pool is saturated ... safe to retry '
+                    'as-is in about 40s"}}'
+                ),
+                HttpResponse(200, {}, b'{"data":[{"id":"whisper-1"}]}'),
+                HttpResponse(200, {}, b'{"text":"retry worked"}'),
+            ]
+        )
+        with patch.dict(os.environ, {"UNITTEST_VOICESTUDIO_KEY": "unit-test-key"}):
+            with patch("conviflow.providers.voicestudio.time.sleep") as sleep:
+                result = VoiceStudioSpeech(config, client).transcribe(b"\x00\x00", 16000)
+
+        self.assertEqual(result.text, "retry worked")
+        sleep.assert_called_once_with(5.0)
+
+    def test_retry_delay_honors_hint_with_cap(self) -> None:
+        from conviflow.providers.voicestudio import _retry_delay
+
+        self.assertEqual(_retry_delay("safe to retry as-is in about 40s", 0.5, 1), 41.0)
+        self.assertEqual(
+            _retry_delay("safe to retry as-is in about 40s", 0.5, 1, max_hint=5.0), 5.0
+        )
+        self.assertEqual(_retry_delay("plain failure", 0.5, 2), 1.0)
+
     def test_configured_speech_checks_environment(self) -> None:
         config = voice_config()
         with patch.dict(os.environ, {}, clear=True):

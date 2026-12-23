@@ -1,6 +1,6 @@
 {
   "developed_by": "Developed By Ernest Manamela",
-  "source": "Synthetic fixture for the reviewed mod_audio_fork message protocol",
+  "source": "mindigest/mod_audio_fork@52c842e944e1b3dbc6bdba328b5d74e173e613db parser.cpp and lws_glue.cpp (synthetic fixture for the reviewed mod_audio_fork message protocol)",
   "playAudio": {
     "type": "playAudio",
     "data": {

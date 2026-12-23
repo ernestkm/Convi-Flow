@@ -9,6 +9,7 @@ understanding is handled by a separate OpenAI-compatible LLM provider.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 
@@ -52,6 +53,7 @@ class VoiceStudioSpeech:
         headers: dict[str, str],
         body: bytes | None = None,
         timeout: float | None = None,
+        max_retry_hint: float = 60.0,
     ) -> HttpResponse:
         """Issue a request with bounded retries for transient upstream failures."""
         attempts = max(1, self.config.request_attempts)
@@ -67,15 +69,23 @@ class VoiceStudioSpeech:
             except ProviderError as exc:
                 if attempt >= attempts or not _retryable(str(exc)):
                     raise
-                time.sleep(self.config.retry_delay_sec * attempt)
+                time.sleep(
+                    _retry_delay(
+                        str(exc),
+                        self.config.retry_delay_sec,
+                        attempt,
+                        max_hint=max_retry_hint,
+                    )
+                )
         raise ProviderError("VoiceStudio request failed after all retries")
 
-    def _models(self) -> set[str]:
+    def _models(self, max_retry_hint: float = 60.0) -> set[str]:
         response = self._request(
             "GET",
             self._url("/models"),
             headers=self._headers(),
             timeout=30.0,
+            max_retry_hint=max_retry_hint,
         )
         payload = json_response(response)
         return {item["id"] for item in payload.get("data", []) if isinstance(item, dict) and "id" in item}
@@ -86,7 +96,7 @@ class VoiceStudioSpeech:
             raise ProviderError("Refusing to transcribe an empty audio buffer")
         if len(pcm) > self.config.max_audio_bytes:
             raise ProviderError("Audio buffer exceeds the configured size limit")
-        available = self._models()
+        available = self._models(max_retry_hint=5.0)
         model = self.config.stt_model
         if available and model not in available:
             raise ProviderError(f"VoiceStudio model {model!r} is not available")
@@ -101,7 +111,13 @@ class VoiceStudioSpeech:
         body = self._multipart(boundary, fields, wav)
         headers = self._headers()
         headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
-        response = self._request("POST", self._url("/audio/transcriptions"), headers=headers, body=body)
+        response = self._request(
+            "POST",
+            self._url("/audio/transcriptions"),
+            headers=headers,
+            body=body,
+            max_retry_hint=5.0,  # runs on the media thread; never stall it for the hint
+        )
         payload = json_response(response)
         text = payload.get("text")
         if not isinstance(text, str):
@@ -163,6 +179,20 @@ class VoiceStudioSpeech:
         )
         chunks.append(f"--{boundary}--\r\n".encode())
         return b"".join(chunks)
+
+
+_RETRY_HINT = re.compile(r"retry[^\d]{0,20}(?:in|after)[^\d]{0,10}(\d+)\s*s", re.IGNORECASE)
+
+
+def _retry_delay(
+    message: str, base_delay: float, attempt: int, max_hint: float = 60.0
+) -> float:
+    """Backoff for one attempt, honoring an upstream 'retry in about Ns' hint."""
+    delay = base_delay * attempt
+    match = _RETRY_HINT.search(message)
+    if match:
+        delay = max(delay, min(float(match.group(1)) + 1.0, max_hint))
+    return delay
 
 
 def _retryable(message: str) -> bool:

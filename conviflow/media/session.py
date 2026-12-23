@@ -35,14 +35,46 @@ class MediaSession:
         binary_playback: bool = True,
         call_uuid: str | None = None,
         idle_timeout_sec: float = 30.0,
+        sample_rate: int = 16000,
     ) -> None:
         self.connection = connection
         self.binary_playback = binary_playback
         self.call_uuid = call_uuid
         self.idle_timeout_sec = idle_timeout_sec
+        self.sample_rate = sample_rate
         self.metadata: dict[str, Any] = {}
         self._closed = False
         self._audio_received = False
+
+    @property
+    def closed(self) -> bool:
+        """True once the peer is gone or the session was closed."""
+        return self._closed
+
+    def _peer_closed(self) -> None:
+        if not self._closed:
+            LOGGER.info("Media peer closed for call %s", self.call_uuid or "unknown")
+        self._closed = True
+
+    def _send_binary(self, payload: bytes) -> bool:
+        if self._closed:
+            return False
+        try:
+            self.connection.send_binary(payload)
+            return True
+        except OSError:
+            self._peer_closed()
+            return False
+
+    def _send_text(self, payload: str) -> bool:
+        if self._closed:
+            return False
+        try:
+            self.connection.send_text(payload)
+            return True
+        except OSError:
+            self._peer_closed()
+            return False
 
     def handshake(
         self,
@@ -126,14 +158,21 @@ class MediaSession:
                 frame = self.connection.recv_frame()
             except socket.timeout:
                 continue
+            except OSError:
+                self._peer_closed()
+                break
             if frame is None:
-                LOGGER.info("Media peer closed for call %s", self.call_uuid or "unknown")
+                self._peer_closed()
                 break
             if frame.opcode == 0x8:
-                self._closed = True
+                self._peer_closed()
                 break
             if frame.opcode == 0x9:
-                self.connection.send_frame(frame.payload, opcode=0xA)
+                try:
+                    self.connection.send_frame(frame.payload, opcode=0xA)
+                except OSError:
+                    self._peer_closed()
+                    break
                 continue
             if frame.opcode == 0xA:
                 continue
@@ -170,16 +209,17 @@ class MediaSession:
         if len(pcm) % 2:
             pcm = pcm[:-1]
         if self.binary_playback:
-            # Keep each frame small enough for smooth, jitter-buffered playback.
-            chunk = 3200  # 100 ms at 16 kHz
+            # 100 ms of 16-bit mono audio at the negotiated rate.
+            chunk = max(2, self.sample_rate * 2 // 10)
             for offset in range(0, len(pcm), chunk):
-                self.connection.send_binary(pcm[offset : offset + chunk])
+                if not self._send_binary(pcm[offset : offset + chunk]):
+                    return
             return
         payload = {
             "type": "playAudio",
             "data": {
                 "audioContentType": "raw",
-                "sampleRate": 16000,
+                "sampleRate": self.sample_rate,
                 "audioContent": base64.b64encode(pcm).decode("ascii"),
             },
         }
@@ -188,7 +228,7 @@ class MediaSession:
     def _send_event(self, payload: dict[str, Any]) -> None:
         if self.call_uuid and "callUuid" not in payload:
             payload = {**payload, "callUuid": self.call_uuid}
-        self.connection.send_text(json.dumps(payload, separators=(",", ":")))
+        self._send_text(json.dumps(payload, separators=(",", ":")))
 
     def kill_audio(self) -> None:
         """Clear audio currently queued for playback."""
@@ -204,10 +244,7 @@ class MediaSession:
     def disconnect(self, reason: str = "complete") -> None:
         """Notify mod_audio_fork, then close its WebSocket and media bug."""
         if not self._closed:
-            try:
-                self._send_event({"type": "disconnect", "data": {"reason": reason}})
-            except OSError:
-                pass
+            self._send_event({"type": "disconnect", "data": {"reason": reason}})
         self._closed = True
         self.connection.close(reason)
 

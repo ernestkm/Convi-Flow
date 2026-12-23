@@ -138,6 +138,14 @@ llm:
         self.assertNotIn("do-not-put-this-in-yaml", text)
         self.assertNotIn("another-secret", text)
 
+    def test_operator_section_is_parsed(self) -> None:
+        settings = load_yaml(
+            "operator:\n  calls_db: /var/lib/convi-flow/calls.db\n  default_agent_slug: reception\n"
+        )
+        self.assertEqual(settings.operator.calls_db, "/var/lib/convi-flow/calls.db")
+        self.assertEqual(settings.operator.default_agent_slug, "reception")
+        self.assertIsNone(load_yaml("").operator.calls_db)
+
     def test_invalid_values_are_rejected(self) -> None:
         cases = {
             "bad env name": "voicestudio:\n  api_key_env: not-an-env-name\n",

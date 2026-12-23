@@ -169,7 +169,7 @@ def decode_frames(buffer: bytes, *, require_mask: bool = False) -> tuple[list[We
         length = second & 0x7F
         if first & 0x70:
             raise MediaProtocolError("WebSocket RSV bits are not supported")
-        if opcode not in {0x1, 0x2, 0x8, 0x9, 0xA}:
+        if opcode not in {0x0, 0x1, 0x2, 0x8, 0x9, 0xA}:
             raise MediaProtocolError(f"Unsupported WebSocket opcode {opcode}")
         if opcode >= 0x8:
             if not fin:
@@ -203,8 +203,6 @@ def decode_frames(buffer: bytes, *, require_mask: bool = False) -> tuple[list[We
         payload = buffer[cursor:total]
         if masked:
             payload = bytes(byte ^ mask_key[index % 4] for index, byte in enumerate(payload))
-        if not fin:
-            raise MediaProtocolError("Fragmented WebSocket frames are not supported")
         frames.append(WebSocketFrame(opcode=opcode, payload=payload, fin=fin))
         offset = total
     return frames, buffer[offset:]
@@ -240,6 +238,8 @@ class WebSocketConnection:
         self.basic_auth_password_env = basic_auth_password_env
         self._buffer = b""
         self._pending: list[WebSocketFrame] = []
+        self._fragments = bytearray()
+        self._fragment_opcode: int | None = None
         self._closed = False
 
     def __enter__(self) -> "WebSocketConnection":
@@ -296,17 +296,53 @@ class WebSocketConnection:
         return request_path
 
     def recv_frame(self) -> WebSocketFrame | None:
-        if self._pending:
-            return self._pending.pop(0)
         while True:
+            if self._pending:
+                frame = self._pending.pop(0)
+                message = self._assemble(frame)
+                if message is not None:
+                    return message
+                continue
             frames, self._buffer = decode_frames(self._buffer, require_mask=True)
             if frames:
-                self._pending.extend(frames[1:])
-                return frames[0]
+                self._pending.extend(frames)
+                continue
             chunk = self.sock.recv(65536)
             if not chunk:
                 return None
             self._buffer += chunk
+
+    def _assemble(self, frame: WebSocketFrame) -> WebSocketFrame | None:
+        """Reassemble fragmented data messages; control frames pass through."""
+        if frame.opcode >= 0x8:
+            return frame
+        if frame.opcode == 0x0:
+            if self._fragment_opcode is None:
+                raise MediaProtocolError(
+                    "WebSocket continuation frame without a started message"
+                )
+            self._fragments.extend(frame.payload)
+            if len(self._fragments) > MAX_FRAME_BYTES:
+                raise MediaProtocolError("WebSocket message is too large")
+            if not frame.fin:
+                return None
+            message = WebSocketFrame(
+                opcode=self._fragment_opcode, payload=bytes(self._fragments), fin=True
+            )
+            self._fragments.clear()
+            self._fragment_opcode = None
+            return message
+        if self._fragment_opcode is not None:
+            raise MediaProtocolError(
+                "WebSocket data frame received while a fragmented message is open"
+            )
+        if frame.fin:
+            return frame
+        self._fragment_opcode = frame.opcode
+        self._fragments.extend(frame.payload)
+        if len(self._fragments) > MAX_FRAME_BYTES:
+            raise MediaProtocolError("WebSocket message is too large")
+        return None
 
     def _receive_typed_frame(self, opcode: int) -> WebSocketFrame:
         while True:

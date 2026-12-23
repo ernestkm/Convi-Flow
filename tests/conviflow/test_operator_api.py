@@ -1,0 +1,185 @@
+"""Operator JSON API tests (pure dispatch, no sockets)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from conviflow.operator.agents import AgentStore
+from conviflow.operator.api import OperatorApp
+from conviflow.operator.calls import CallStore
+from conviflow.operator.providers import ProviderStore
+
+CALL_UUID = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
+
+
+def make_app() -> OperatorApp:
+    directory = Path(tempfile.mkdtemp(prefix="conviflow-api-"))
+    return OperatorApp(
+        agents=AgentStore(directory / "agents.db"),
+        providers=ProviderStore(directory / "providers.db"),
+        calls=CallStore(directory / "calls.db"),
+    )
+
+
+def post(app: OperatorApp, path: str, payload: dict | None = None, **kwargs):
+    body = json.dumps(payload).encode() if payload is not None else b""
+    headers = {"content-type": "application/json"}
+    headers.update(kwargs.pop("headers", {}))
+    return app.dispatch("POST", path, body=body, headers=headers, **kwargs)
+
+
+class OperatorAppTests(unittest.TestCase):
+    def test_health(self) -> None:
+        status, body = make_app().dispatch("GET", "/health")
+        self.assertEqual((status, body["status"]), (200, "ok"))
+
+    def test_agent_crud(self) -> None:
+        app = make_app()
+        status, body = post(
+            app,
+            "/api/agents",
+            {"slug": "reception", "name": "Reception", "prompt": "p", "greeting": "g"},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(body["slug"], "reception")
+
+        status, body = app.dispatch("GET", "/api/agents")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["agents"]), 1)
+
+        status, body = app.dispatch("GET", "/api/agents/reception")
+        self.assertEqual((status, body["name"]), (200, "Reception"))
+
+        status, body = app.dispatch(
+            "PATCH",
+            "/api/agents/reception",
+            body=json.dumps({"voice": "nova"}).encode(),
+            headers={"content-type": "application/json"},
+        )
+        self.assertEqual((status, body["voice"]), (200, "nova"))
+
+        self.assertEqual(app.dispatch("DELETE", "/api/agents/reception")[0], 204)
+        self.assertEqual(app.dispatch("GET", "/api/agents/reception")[0], 404)
+
+    def test_validation_and_json_errors(self) -> None:
+        app = make_app()
+        status, body = post(app, "/api/agents", {"slug": "Bad Slug"})
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+        status, body = app.dispatch(
+            "POST",
+            "/api/agents",
+            body=b"{oops",
+            headers={"content-type": "application/json"},
+        )
+        self.assertEqual(status, 400)
+
+    def test_providers(self) -> None:
+        app = make_app()
+        status, body = post(
+            app,
+            "/api/providers",
+            {"key": "ollama", "name": "Ollama", "kind": "llm", "base_url": "http://127.0.0.1:11434/v1"},
+        )
+        self.assertEqual(status, 201)
+        self.assertIsNone(body["api_key_env"])
+        status, body = app.dispatch("GET", "/api/providers")
+        self.assertEqual(len(body["providers"]), 1)
+
+    def test_calls_lifecycle_and_summary(self) -> None:
+        app = make_app()
+        status, _ = post(app, "/api/calls", {"call_uuid": CALL_UUID, "agent_slug": "reception"})
+        self.assertEqual(status, 201)
+        status, body = post(app, f"/api/calls/{CALL_UUID}/finish", {"outcome": "completed"})
+        self.assertEqual((status, body["outcome"]), (200, "completed"))
+        status, body = app.dispatch("GET", "/api/calls/summary")
+        self.assertEqual((status, body["completed"]), (200, 1))
+        status, body = app.dispatch("GET", "/api/calls", query={"limit": "1"})
+        self.assertEqual(len(body["calls"]), 1)
+
+    def test_dispatch_is_safe_from_multiple_threads(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        app = make_app()
+
+        def create(index: int) -> int:
+            status, _ = post(
+                app,
+                "/api/agents",
+                {
+                    "slug": f"agent{index}",
+                    "name": f"Agent {index}",
+                    "prompt": "p",
+                    "greeting": "g",
+                },
+            )
+            return status
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = list(pool.map(create, range(20)))
+        self.assertEqual(statuses, [201] * 20)
+        self.assertEqual(len(app.agents.list()), 20)
+
+    def test_admin_page_markers(self) -> None:
+        from conviflow.operator.ui import ADMIN_HTML
+
+        self.assertIn("Convi-Flow Admin", ADMIN_HTML)
+        self.assertIn("/api/agents", ADMIN_HTML)
+        self.assertIn("Developed By Ernest Manamela", ADMIN_HTML)
+
+    def test_cross_origin_and_non_json_requests_are_rejected(self) -> None:
+        app = make_app()
+        payload = json.dumps({"slug": "x", "name": "X", "prompt": "p", "greeting": "g"}).encode()
+        status, _ = app.dispatch(
+            "POST",
+            "/api/agents",
+            body=payload,
+            headers={"origin": "http://evil.example", "content-type": "application/json"},
+        )
+        self.assertEqual(status, 403)
+        status, _ = app.dispatch(
+            "POST", "/api/agents", body=payload, headers={"content-type": "text/plain"}
+        )
+        self.assertEqual(status, 415)
+        self.assertEqual(app.dispatch("GET", "/api/agents", headers={"host": "evil.example"})[0], 403)
+
+    def test_malformed_query_and_fields_return_400(self) -> None:
+        app = make_app()
+        self.assertEqual(app.dispatch("GET", "/api/calls", query={"limit": "abc"})[0], 400)
+        status, _ = post(
+            app,
+            "/api/providers",
+            {
+                "key": "p1",
+                "name": "P",
+                "kind": "llm",
+                "base_url": "http://x",
+                "api_key_env": 123,
+            },
+        )
+        self.assertEqual(status, 400)
+
+    def test_unknown_route_is_404(self) -> None:
+        self.assertEqual(make_app().dispatch("GET", "/api/nope")[0], 404)
+
+    def test_auth_required_when_configured(self) -> None:
+        app = make_app()
+        with patch.dict(
+            os.environ, {"CONVIFLOW_ADMIN_USER": "admin", "CONVIFLOW_ADMIN_PASSWORD": "pw"}
+        ):
+            self.assertEqual(app.dispatch("GET", "/api/agents")[0], 401)
+            token = base64.b64encode(b"admin:pw").decode()
+            status, _ = app.dispatch(
+                "GET", "/api/agents", headers={"authorization": f"Basic {token}"}
+            )
+            self.assertEqual(status, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -3,10 +3,14 @@
 **Developed By Ernest Manamela**
 
 > **Example with limited target evidence.** Controlled checks supported the real
-> UUID metadata, mixed 16 kHz media, and endless-writer behavior below, but not a
-> completed conversation or production route. Do not install this example,
-> replace the placeholder extension, enable audio forking, or run a FreeSWITCH
-> reload until the complete change has been explicitly approved and validated.
+> UUID metadata, mixed 16 kHz media, and endless-writer behavior below. On
+> 2026-12-22 a reversible `convi-test` route was installed on the host and the
+> media path was observed: `uuid_audio_fork` started on answer, Convi-Flow
+> accepted the WebSocket, and binary L16 audio frames reached it. A full
+> STT -> LLM -> TTS conversation and production route were not qualified
+> (CPU-only TTS latency). Do not install this example, replace the placeholder
+> extension, enable audio forking, or run a FreeSWITCH reload until the complete
+> change has been explicitly approved and validated.
 
 ## Connection contracts
 
@@ -41,9 +45,13 @@ start while it is `false`. Keep this fail-closed behavior until a validated
 Convi-Flow configuration. Setting the flag does not install a module.
 
 Observed FreeSWITCH is `1.11.4`. No media-module source or binary is vendored.
-Use a separately pinned, license-verified source revision and preserve its build,
-license, and protocol evidence. Any build, installation, or load requires explicit
-approval followed by validation against the actual FreeSWITCH installation.
+The reviewed source is `mindigest/mod_audio_fork`
+`0.3.0` at commit `52c842e944e1b3dbc6bdba328b5d74e173e613db` (MIT). **Do not
+vendor the module.** The earlier `mod_audio_fork` fork pin (`0e10fb56...`) is not used
+because no license was found. A pin is not a compatibility or redistribution
+approval. Preserve build, license, and protocol evidence. Any build,
+installation, or load requires explicit approval followed by validation against
+the actual FreeSWITCH installation.
 
 ## Example XML — do not apply
 
@@ -91,9 +99,10 @@ use this shape:
 uuid_audio_fork <uuid> start wss://convi-flow.hostedservices.cloud/audio mixed 16000 conviflow {"callUuid":"<uuid>"} true true 16000
 ```
 
-That hostname is planned but currently unresolved; the TLS example is not an
-availability claim. See [the commented nginx example](../../deploy/nginx/convi-flow.conf)
-for its separate DNS, certificate, and approval prerequisites.
+That hostname resolves and the reviewed nginx vhost is installed, but
+authenticated WSS media has not been end-to-end validated. See the
+[nginx example](../../deploy/nginx/convi-flow.conf) for its DNS, certificate,
+and approval prerequisites.
 
 ## Safe review steps
 

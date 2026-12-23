@@ -1,0 +1,11 @@
+<!-- Developed By Ernest Manamela -->
+<extension name="convi-flow-media-test" continue="false" uuid="7c1e5a10-1111-4c1e-9a10-000000000001">
+  <condition field="destination_number" expression="^7001$">
+    <action application="set" data="api_on_answer=uuid_audio_fork ${uuid} start ws://127.0.0.1:8091/audio mixed 16000 conviflow {&quot;callUuid&quot;:&quot;${uuid}&quot;} true true 16000"/>
+    <action application="answer"/>
+    <action application="sleep" data="1500"/>
+    <action application="playback" data="/usr/share/freeswitch/sounds/en/us/callie/ivr/8000/ivr-welcome_to_freeswitch.wav"/>
+    <action application="sleep" data="12000"/>
+    <action application="hangup"/>
+  </condition>
+</extension>

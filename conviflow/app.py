@@ -19,6 +19,7 @@ from .conversation import build_call_session
 from .errors import ConfigError
 from .media.session import MediaSession
 from .media.websocket import WebSocketServer
+from .operator.calls import CallStore, CallStoreRecorder
 
 LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +38,13 @@ class ConviFlowService:
         self.call_registry = CallRegistry()
         self.admin_server: AdminServer | None = None
         self.log_buffer: RingBufferLogHandler = RingBufferLogHandler()
+        self.call_store = None
+        self.call_recorder = None
+        if settings.operator.calls_db:
+            self.call_store = CallStore(settings.operator.calls_db)
+            self.call_recorder = CallStoreRecorder(
+                self.call_store, settings.operator.default_agent_slug
+            )
         self.server = WebSocketServer(
             settings.freeswitch.media_host,
             settings.freeswitch.media_port,
@@ -146,13 +154,20 @@ class ConviFlowService:
         media = MediaSession(
             connection,
             binary_playback=self.settings.freeswitch.binary_audio_stream,
+            sample_rate=self.settings.freeswitch.sample_rate,
         )
         with self._active_lock:
             self._active_media.add(media)
         registry_token = self.call_registry.add(media)
         try:
-            media.handshake()
-            call = build_call_session(self.settings, media)
+            try:
+                media.handshake()
+            except OSError:
+                LOGGER.info("Media peer closed before handshake completed")
+                return
+            call = build_call_session(
+                self.settings, media, call_recorder=self.call_recorder
+            )
             call.serve(media)
         except Exception:
             LOGGER.exception("Media session failed")

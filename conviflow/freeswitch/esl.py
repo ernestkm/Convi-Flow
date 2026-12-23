@@ -179,7 +179,7 @@ class ESLClient:
                     close()
         text = reply_text(reply)
         if text.startswith("-ERR"):
-            raise CallControlError(f"FreeSWITCH API command failed: {command}")
+            raise CallControlError(f"FreeSWITCH API command failed: {command}: {text.strip()}")
         return text
 
     def answer(self, call_uuid: str) -> None:
@@ -193,7 +193,14 @@ class ESLClient:
         uuid_value = _require_call_uuid(call_uuid)
         _reject_crlf(cause, "Hangup cause")
         LOGGER.debug("Hanging up call %s with cause %s", uuid_value, cause)
-        self._require_ok(self.api(f"uuid_kill {uuid_value}"))
+        try:
+            self._require_ok(self.api(f"uuid_kill {uuid_value}"))
+        except CallControlError as exc:
+            message = str(exc).lower()
+            if "no such channel" in message or "no reply" in message:
+                LOGGER.info("Call %s was already cleared before hangup", uuid_value)
+                return
+            raise
 
     def start_audio_fork(
         self,

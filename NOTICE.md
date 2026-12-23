@@ -25,10 +25,14 @@ configuration, deployment assets, instructions, and legal/history records.
 ## Third-party module boundary
 
 No media-module source or binary is vendored or redistributed in this repository.
-Any local build must use a separately pinned, license-verified source artifact,
-comply with the target FreeSWITCH version constraints, and pass protocol review.
-The example configuration leaves `audio_fork_available` set to `false` until that
-validation is complete.
+The reviewed media module source is `mindigest/mod_audio_fork` version `0.3.0`,
+revision `52c842e944e1b3dbc6bdba328b5d74e173e613db`, distributed under the MIT
+license. It is **not vendored or redistributed** in this repository. The
+`W1ck3dZA/mod_audio_fork` tree at `0e10fb56...` is not used because no license
+was found there. Any local build must use the reviewed and pinned source
+artifact, comply with the FreeSWITCH version constraints, pass protocol review,
+and receive explicit deployment approval. The example configuration leaves
+`audio_fork_available` set to `false` until that validation is complete.
 
 The current source tree contains no inherited application documentation, images,
 provider integrations, or operating instructions. Those historical artifacts

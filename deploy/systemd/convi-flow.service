@@ -1,0 +1,28 @@
+# Developed By Ernest Manamela
+[Unit]
+Description=Convi-Flow voice agent media service
+Documentation=file:///root/convi-flow/docs/CONVI_FLOW/MIGRATION.md
+After=network-online.target freeswitch.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/root/convi-flow
+EnvironmentFile=/etc/convi-flow/convi-flow.env
+ExecStart=/usr/bin/python3 -m conviflow --config /etc/convi-flow/convi-flow.yaml
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening: loopback listener only, no unexpected writes outside the tree.
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/root/convi-flow
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

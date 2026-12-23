@@ -79,6 +79,9 @@ conversation:
   min_speech_ms: 250
   max_utterance_ms: 10000
   energy_threshold: 1800
+  # Optional barge-in: stop the agent when the caller speaks over it.
+  barge_in_enabled: false
+  barge_in_min_speech_ms: 500
   provider_failure_message: >-
     I'm having trouble connecting to my speech service. Please try again later.
   # No-input watchdog: if the caller stays silent this long after the agent
@@ -88,3 +91,9 @@ conversation:
   no_input_timeout_sec: 20.0
   no_input_max_prompts: 2
   no_input_reprompt: Are you still there?
+
+operator:
+  # Optional: persist live call records for the Admin UI (same DB the
+  # operator API uses; SQLite WAL supports both processes).
+  # calls_db: /var/lib/convi-flow/calls.db
+  default_agent_slug: default

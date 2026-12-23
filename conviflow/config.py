@@ -114,6 +114,8 @@ class ConversationConfig:
     min_speech_ms: int = 250
     max_utterance_ms: int = 10000
     energy_threshold: int = 1800
+    barge_in_enabled: bool = False
+    barge_in_min_speech_ms: int = 500
     provider_failure_message: str = (
         "I'm having trouble connecting to my speech service. Please try again later."
     )
@@ -126,12 +128,21 @@ class ConversationConfig:
 
 
 @dataclass(frozen=True)
+class OperatorConfig:
+    """Optional operator persistence for live calls."""
+
+    calls_db: str | None = None
+    default_agent_slug: str = "default"
+
+
+@dataclass(frozen=True)
 class Settings:
     service: ServiceConfig = field(default_factory=ServiceConfig)
     freeswitch: FreeSWITCHConfig = field(default_factory=FreeSWITCHConfig)
     voicestudio: VoiceStudioConfig = field(default_factory=VoiceStudioConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     conversation: ConversationConfig = field(default_factory=ConversationConfig)
+    operator: OperatorConfig = field(default_factory=OperatorConfig)
 
     def redacted(self) -> dict[str, Any]:
         """Return a JSON-safe view containing env var names, never env values."""
@@ -284,6 +295,7 @@ def load_settings(path: str | Path) -> Settings:
     vs_raw = _section(data, "voicestudio")
     llm_raw = _section(data, "llm")
     conv_raw = _section(data, "conversation")
+    operator_raw = _section(data, "operator")
 
     admin_user_env = _optional_env_name(service_raw, "admin_basic_auth_user_env")
     admin_password_env = _optional_env_name(service_raw, "admin_basic_auth_password_env")
@@ -393,6 +405,8 @@ def load_settings(path: str | Path) -> Settings:
         min_speech_ms=_int(conv_raw, "min_speech_ms", 250),
         max_utterance_ms=_int(conv_raw, "max_utterance_ms", 10000),
         energy_threshold=_int(conv_raw, "energy_threshold", 1800),
+        barge_in_enabled=_bool(conv_raw, "barge_in_enabled", False),
+        barge_in_min_speech_ms=_int(conv_raw, "barge_in_min_speech_ms", 500),
         provider_failure_message=_str(
             conv_raw,
             "provider_failure_message",
@@ -408,6 +422,8 @@ def load_settings(path: str | Path) -> Settings:
     )
     if conversation.min_speech_ms > conversation.max_utterance_ms:
         raise ConfigError("conversation.min_speech_ms cannot exceed max_utterance_ms")
+    if conversation.barge_in_min_speech_ms > conversation.max_utterance_ms:
+        raise ConfigError("conversation.barge_in_min_speech_ms cannot exceed max_utterance_ms")
     if conversation.no_input_timeout_sec > 300.0:
         raise ConfigError("conversation.no_input_timeout_sec must be <= 300.0")
     if conversation.no_input_max_prompts > 10:
@@ -424,4 +440,8 @@ def load_settings(path: str | Path) -> Settings:
         voicestudio=voicestudio,
         llm=llm,
         conversation=conversation,
+        operator=OperatorConfig(
+            calls_db=_optional_str(operator_raw, "calls_db"),
+            default_agent_slug=_str(operator_raw, "default_agent_slug", "default"),
+        ),
     )
