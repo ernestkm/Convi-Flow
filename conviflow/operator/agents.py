@@ -152,9 +152,20 @@ class AgentStore:
         if self.get(slug) is None:
             raise ConfigError(f"Agent {slug!r} not found")
         for required in ("name", "prompt", "greeting"):
-            value = changes.get(required)
-            if value is not None and (not isinstance(value, str) or not value.strip()):
-                raise ConfigError(f"Agent {required} must not be empty")
+            if required in changes:
+                value = changes[required]
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigError(f"Agent {required} must not be empty")
+        if "provider" in changes:
+            value = changes["provider"]
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError("Agent provider must not be empty")
+        if "enabled" in changes and not isinstance(changes["enabled"], bool):
+            raise ConfigError("Agent enabled must be a boolean")
+        if "voice" in changes:
+            value = changes["voice"]
+            if value is not None and not isinstance(value, str):
+                raise ConfigError("Agent voice must be a string or null")
         if not changes:
             return self.get(slug)  # type: ignore[return-value]
         assignments: list[str] = []

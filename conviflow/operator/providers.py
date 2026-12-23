@@ -52,7 +52,7 @@ class Provider:
 
 def validate_env_name(value: str) -> str:
     """Accept only an environment variable name, never a secret value."""
-    if not ENV_NAME_PATTERN.fullmatch(value):
+    if not isinstance(value, str) or not ENV_NAME_PATTERN.fullmatch(value):
         raise ConfigError(
             "api_key_env must be an environment variable name "
             "(uppercase letters, digits and underscores), not a secret value"
@@ -154,6 +154,15 @@ class ProviderStore:
             raise ConfigError(f"Unknown Provider fields: {', '.join(sorted(unknown))}")
         if self.get(key) is None:
             raise ConfigError(f"Provider {key!r} not found")
+        for required in ("name", "kind", "base_url"):
+            if required in changes:
+                value = changes[required]
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigError(f"Provider {required} must not be empty")
+        if "enabled" in changes and not isinstance(changes["enabled"], bool):
+            raise ConfigError("Provider enabled must be a boolean")
+        if "settings" in changes and not isinstance(changes["settings"], dict):
+            raise ConfigError("Provider settings must be an object")
         if "api_key_env" in changes and changes["api_key_env"] is not None:
             validate_env_name(changes["api_key_env"])
         if not changes:
