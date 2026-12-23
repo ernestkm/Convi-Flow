@@ -3,7 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, PhoneCall, RefreshCw } from 'lucide-react';
 import { api } from '../api';
-import type { CallListResponse, CallSummaryResponse } from '../api';
+import type {
+    CallListResponse,
+    CallRecord,
+    CallSummaryResponse,
+    ToolCallRecord,
+} from '../api';
 
 const PAGE_SIZE = 25;
 
@@ -29,6 +34,10 @@ export default function CallHistoryPage() {
     const [agentFilter, setAgentFilter] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
+    const [selected, setSelected] = useState<CallRecord | null>(null);
+    const [toolCalls, setToolCalls] = useState<ToolCallRecord[]>([]);
+    const [toolError, setToolError] = useState('');
+    const [toolLoading, setToolLoading] = useState(false);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -55,6 +64,21 @@ export default function CallHistoryPage() {
         event.preventDefault();
         setOffset(0);
         setAgentFilter(agentInput.trim());
+    };
+
+    const openCall = async (call: CallRecord) => {
+        setSelected(call);
+        setToolCalls([]);
+        setToolError('');
+        setToolLoading(true);
+        try {
+            const response = await api.toolCalls({ limit: 50, callUuid: call.call_uuid });
+            setToolCalls(response.tool_calls);
+        } catch (err) {
+            setToolError(err instanceof Error ? err.message : 'Failed to load tool calls');
+        } finally {
+            setToolLoading(false);
+        }
     };
 
     const hasPrevious = offset > 0;
@@ -181,6 +205,9 @@ export default function CallHistoryPage() {
                                     <th scope="col" className="px-2 py-2 font-medium">Started</th>
                                     <th scope="col" className="px-2 py-2 font-medium">Duration</th>
                                     <th scope="col" className="px-2 py-2 font-medium">Outcome</th>
+                                    <th scope="col" className="px-2 py-2 font-medium">
+                                        <span className="sr-only">Detail</span>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-border">
@@ -205,6 +232,16 @@ export default function CallHistoryPage() {
                                                 </span>
                                             ) : null}
                                         </td>
+                                        <td className="px-2 py-2 text-right">
+                                            <button
+                                                type="button"
+                                                onClick={() => void openCall(call)}
+                                                aria-label={`View call ${call.call_uuid}`}
+                                                className="rounded-md border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                                            >
+                                                View
+                                            </button>
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -212,6 +249,79 @@ export default function CallHistoryPage() {
                     </div>
                 )}
             </section>
+
+            {selected ? (
+                <section
+                    aria-label="Call detail"
+                    className="rounded-lg border border-border bg-card p-5"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
+                            Call detail
+                        </h2>
+                        <button
+                            type="button"
+                            onClick={() => setSelected(null)}
+                            className="rounded-md border border-border px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                        >
+                            Close
+                        </button>
+                    </div>
+                    <p className="mt-2 font-mono text-xs text-foreground">{selected.call_uuid}</p>
+                    <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+                        {(
+                            [
+                                ['Agent', selected.agent_slug],
+                                ['Direction', selected.direction],
+                                ['Started', formatTimestamp(selected.started_at)],
+                                ['Duration', formatDuration(selected.duration_sec)],
+                                ['Outcome', selected.outcome],
+                                ['Hangup cause', selected.hangup_cause ?? '—'],
+                            ] as const
+                        ).map(([label, value]) => (
+                            <div key={label}>
+                                <dt className="text-xs text-muted-foreground">{label}</dt>
+                                <dd className="text-sm text-foreground">{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                    <h3 className="mt-5 text-sm font-medium text-foreground">Tool calls</h3>
+                    {toolLoading ? (
+                        <p className="mt-2 text-sm text-muted-foreground">Loading tool calls…</p>
+                    ) : toolError ? (
+                        <p className="mt-2 text-sm text-muted-foreground">{toolError}</p>
+                    ) : toolCalls.length === 0 ? (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                            No tool calls recorded for this call.
+                        </p>
+                    ) : (
+                        <div className="mt-2 overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="text-xs uppercase tracking-wide text-muted-foreground">
+                                    <tr>
+                                        <th scope="col" className="px-2 py-2 font-medium">Tool</th>
+                                        <th scope="col" className="px-2 py-2 font-medium">Status</th>
+                                        <th scope="col" className="px-2 py-2 font-medium">Detail</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border">
+                                    {toolCalls.map((record) => (
+                                        <tr key={record.id}>
+                                            <td className="px-2 py-2 font-mono text-xs text-foreground">
+                                                {record.tool}
+                                            </td>
+                                            <td className="px-2 py-2 text-foreground">{record.status}</td>
+                                            <td className="max-w-md truncate px-2 py-2 font-mono text-xs text-muted-foreground">
+                                                {record.detail}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+            ) : null}
         </div>
     );
 }

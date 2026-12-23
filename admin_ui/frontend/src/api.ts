@@ -209,8 +209,12 @@ export const api = {
     },
     callSummary: () => request<CallSummaryResponse>('/admin/calls/summary'),
     tools: () => request<ToolListResponse>('/admin/tools'),
-    toolCalls: (limit = 25) =>
-        request<ToolCallListResponse>(`/admin/tool-calls?limit=${limit}`),
+    toolCalls: (options: { limit?: number; callUuid?: string } = {}) => {
+        const params = new URLSearchParams();
+        params.set('limit', String(options.limit ?? 25));
+        if (options.callUuid) params.set('call_uuid', options.callUuid);
+        return request<ToolCallListResponse>(`/admin/tool-calls?${params.toString()}`);
+    },
     toolCallSummary: () => request<ToolCallSummaryResponse>('/admin/tool-calls/summary'),
     agents: () => request<AgentListResponse>('/admin/agents'),
     agent: (slug: string) => request<Agent>(`/admin/agents/${slug}`),

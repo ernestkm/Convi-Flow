@@ -1,5 +1,5 @@
 // Developed By Ernest Manamela
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -198,6 +198,63 @@ describe('App routing', () => {
             expect.objectContaining({ credentials: 'same-origin' })
         );
         expect(screen.getByRole('link', { name: 'Call History' })).toHaveAttribute('href', '/calls');
+    });
+
+    it('opens a call detail with its tool calls', async () => {
+        const call = {
+            call_uuid: '6d5649b7-badf-47da-befd-5c56e1d06fb7',
+            agent_slug: 'reception',
+            direction: 'inbound',
+            started_at: '2026-12-01T10:00:00+00:00',
+            ended_at: '2026-12-01T10:01:30+00:00',
+            duration_sec: 90,
+            outcome: 'completed',
+            hangup_cause: 'NORMAL_CLEARING',
+        };
+        const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+            const url = String(input);
+            if (url === '/auth/session') {
+                return jsonResponse({ authenticated: true, user: 'admin' });
+            }
+            if (url === '/admin/calls/summary') {
+                return jsonResponse({ total: 1, outcomes: { completed: 1 } });
+            }
+            if (url.startsWith('/admin/tool-calls?')) {
+                return jsonResponse({
+                    tool_calls: [
+                        {
+                            id: 7,
+                            call_uuid: call.call_uuid,
+                            agent_slug: 'reception',
+                            tool: 'transfer',
+                            status: 'ok',
+                            detail: '{"destination":"1001"}',
+                            created_at: '2026-12-01T10:01:00+00:00',
+                        },
+                    ],
+                    count: 1,
+                    limit: 50,
+                    offset: 0,
+                });
+            }
+            if (url.startsWith('/admin/calls?')) {
+                return jsonResponse({ calls: [call], count: 1, limit: 25, offset: 0 });
+            }
+            return jsonResponse({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/calls');
+        await userEvent.click(
+            await screen.findByRole('button', { name: `View call ${call.call_uuid}` })
+        );
+        const detail = await screen.findByRole('region', { name: 'Call detail' });
+        expect(await screen.findByText('transfer')).toBeInTheDocument();
+        expect(screen.getByText('{"destination":"1001"}')).toBeInTheDocument();
+        expect(within(detail).getByText('NORMAL_CLEARING')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledWith(
+            `/admin/tool-calls?limit=50&call_uuid=${call.call_uuid}`,
+            expect.objectContaining({ credentials: 'same-origin' })
+        );
     });
 
     it('filters and pages through call history', async () => {
