@@ -98,6 +98,9 @@ ADMIN_HTML = """<!doctype html>
   <button type="button" id="call-detail-close">Close</button>
 </div>
 
+<h2>Settings</h2>
+<table><tbody id="settings"></tbody></table>
+
 <script>
 let callRows = [];
 const notice = (text) => { document.getElementById('notice').textContent = text || ''; };
@@ -131,8 +134,8 @@ function renderCalls() {
 }
 async function load() {
   try {
-    const [agents, providers, calls, summary] = await Promise.all([
-      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=20'), api('/api/calls/summary'),
+    const [agents, providers, calls, summary, settings] = await Promise.all([
+      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=20'), api('/api/calls/summary'), api('/api/settings'),
     ]);
     document.getElementById('agents').innerHTML = agents.agents.map((a) =>
       `<tr><td>${esc(a.slug)}</td><td>${esc(a.name)}</td><td>${esc(a.provider)}</td><td>${esc(a.voice)}</td><td>${a.enabled ? 'yes' : 'no'}</td>` +
@@ -153,6 +156,15 @@ async function load() {
       ['Completed', summary.completed || 0]];
     document.getElementById('cards').innerHTML = cards.map(([label, value]) =>
       `<div class="card"><b>${value}</b>${esc(label)}</div>`).join('');
+    const settingsRows = [
+      ['Version', settings.version],
+      ['Auth', settings.auth_enabled ? (settings.auth_configured ? 'enabled' : 'misconfigured (fail closed)') : 'disabled'],
+      ['Agents store', settings.data.agents],
+      ['Providers store', settings.data.providers],
+      ['Calls store', settings.data.calls],
+    ];
+    document.getElementById('settings').innerHTML = settingsRows
+      .map(([label, value]) => `<tr><th>${esc(label)}</th><td>${esc(value)}</td></tr>`).join('');
     notice('');
   } catch (error) { notice(error.message); }
 }

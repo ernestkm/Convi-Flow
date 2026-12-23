@@ -136,6 +136,25 @@ class OperatorAppTests(unittest.TestCase):
         self.assertIn('id="login-form"', ADMIN_HTML)
         for field in ('name="provider"', 'name="voice"', 'name="enabled"', 'name="tools_policy"'):
             self.assertIn(field, ADMIN_HTML)
+        self.assertIn('id="settings"', ADMIN_HTML)
+
+    def test_settings_reports_runtime_without_secrets(self) -> None:
+        app = make_app()
+        status, body = app.dispatch("GET", "/api/settings")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["auth_enabled"])
+        self.assertIn("version", body)
+        self.assertEqual(set(body["data"]), {"agents", "providers", "calls"})
+        with patch.dict(
+            os.environ, {"CONVIFLOW_ADMIN_USER": "admin", "CONVIFLOW_ADMIN_PASSWORD": "s3cret"}
+        ):
+            token = base64.b64encode(b"admin:s3cret").decode()
+            status, body = app.dispatch(
+                "GET", "/api/settings", headers={"authorization": f"Basic {token}"}
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(body["auth_enabled"])
+        self.assertNotIn("s3cret", json.dumps(body))
 
     def test_cross_origin_and_non_json_requests_are_rejected(self) -> None:
         app = make_app()

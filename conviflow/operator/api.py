@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .. import __version__
 from ..errors import ConfigError
 from .agents import AgentStore
 from .calls import CallStore
@@ -53,11 +54,14 @@ class OperatorApp:
 
     # -- auth ---------------------------------------------------------------
     @staticmethod
-    def _authorized(headers: dict[str, str]) -> bool:
+    def _auth_env() -> tuple[str | None, str | None]:
         import os
 
-        expected_user = os.environ.get(ADMIN_USER_ENV)
-        expected_password = os.environ.get(ADMIN_PASSWORD_ENV)
+        return os.environ.get(ADMIN_USER_ENV), os.environ.get(ADMIN_PASSWORD_ENV)
+
+    @classmethod
+    def _authorized(cls, headers: dict[str, str]) -> bool:
+        expected_user, expected_password = cls._auth_env()
         if not expected_user and not expected_password:
             return True
         if not expected_user or not expected_password:
@@ -124,6 +128,18 @@ class OperatorApp:
     ) -> Response:
         if segments in ([], ["health"]) and method == "GET":
             return 200, {"status": "ok"}
+        if segments == ["api", "settings"] and method == "GET":
+            user, password = self._auth_env()
+            return 200, {
+                "version": __version__,
+                "auth_enabled": bool(user or password),
+                "auth_configured": bool(user and password),
+                "data": {
+                    "agents": str(self.agents.path),
+                    "providers": str(self.providers.path),
+                    "calls": str(self.calls.path),
+                },
+            }
         if segments[:2] == ["api", "agents"]:
             return self._agents(method, segments[2:], payload)
         if segments[:2] == ["api", "providers"]:
