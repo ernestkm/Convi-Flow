@@ -152,6 +152,17 @@ class CallStoreTests(unittest.TestCase):
         self.assertEqual(store.summary(agent_slug="reception"), {"completed": 1})
         self.assertEqual(store.summary(agent_slug="ghost"), {})
 
+    def test_summary_by_agent_groups_outcomes(self) -> None:
+        store = make_store()
+        store.start(CALL_A, agent_slug="reception")
+        store.start(CALL_B, agent_slug="sales")
+        store.finish(CALL_A, outcome="completed")
+        store.finish(CALL_B, outcome="transferred")
+        self.assertEqual(
+            store.summary_by_agent(),
+            {"reception": {"completed": 1}, "sales": {"transferred": 1}},
+        )
+
     def test_turns_are_recorded_listed_and_bounded(self) -> None:
         store = make_store()
         caller = store.record_turn(CALL_A, role="caller", text="What are your hours?")

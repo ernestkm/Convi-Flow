@@ -35,6 +35,9 @@ ADMIN_HTML = """<!doctype html>
 <div class="cards" id="cards"></div>
 <div id="notice"></div>
 
+<h2>By agent</h2>
+<table><thead><tr><th>Agent</th><th>Active</th><th>Completed</th><th>Transferred</th><th>Failed</th><th>Total</th></tr></thead><tbody id="agent-summary"></tbody></table>
+
 <form id="login-form" hidden>
   <input name="username" placeholder="username" autocomplete="username" required>
   <input name="password" type="password" placeholder="password" autocomplete="current-password" required>
@@ -151,8 +154,8 @@ async function load() {
   try {
     const selectedAgent = document.getElementById('agent-filter').value;
     const summaryPath = '/api/calls/summary' + (selectedAgent ? '?agent=' + encodeURIComponent(selectedAgent) : '');
-    const [agents, providers, calls, summary, settings] = await Promise.all([
-      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=' + CALL_PAGE_SIZE + '&offset=' + callOffset), api(summaryPath), api('/api/settings'),
+    const [agents, providers, calls, summary, settings, byAgent] = await Promise.all([
+      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=' + CALL_PAGE_SIZE + '&offset=' + callOffset), api(summaryPath), api('/api/settings'), api('/api/calls/summary/by-agent'),
     ]);
     document.getElementById('agents').innerHTML = agents.agents.map((a) =>
       `<tr><td>${esc(a.slug)}</td><td>${esc(a.name)}</td><td>${esc(a.provider)}</td><td>${esc(a.voice)}</td><td>${a.enabled ? 'yes' : 'no'}</td>` +
@@ -178,6 +181,9 @@ async function load() {
       ['Completed', summary.completed || 0]];
     document.getElementById('cards').innerHTML = cards.map(([label, value]) =>
       `<div class="card"><b>${value}</b>${esc(label)}</div>`).join('');
+    document.getElementById('agent-summary').innerHTML = byAgent.agents.map((a) =>
+      `<tr><td>${esc(a.agent_slug)}</td><td>${a.outcomes.active || 0}</td><td>${a.outcomes.completed || 0}</td>` +
+      `<td>${a.outcomes.transferred || 0}</td><td>${a.outcomes.failed || 0}</td><td>${a.total}</td></tr>`).join('');
     const settingsRows = [
       ['Version', settings.version],
       ['Auth', settings.auth_enabled ? (settings.auth_configured ? 'enabled' : 'misconfigured (fail closed)') : 'disabled'],

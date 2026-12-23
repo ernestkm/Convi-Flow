@@ -260,6 +260,18 @@ class CallStore:
                 ).fetchall()
         return {row["outcome"]: row["total"] for row in rows}
 
+    def summary_by_agent(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT agent_slug, outcome, COUNT(*) AS total FROM calls "
+                "GROUP BY agent_slug, outcome "
+                "ORDER BY agent_slug COLLATE NOCASE, outcome"
+            ).fetchall()
+        grouped: dict[str, dict[str, int]] = {}
+        for row in rows:
+            grouped.setdefault(row["agent_slug"], {})[row["outcome"]] = row["total"]
+        return grouped
+
     @staticmethod
     def _row_to_tool_call(row: sqlite3.Row) -> ToolCallRecord:
         return ToolCallRecord(

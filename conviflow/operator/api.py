@@ -218,6 +218,18 @@ class OperatorApp:
     ) -> Response:
         if rest == ["summary"] and method == "GET":
             return 200, self.calls.summary(agent_slug=query.get("agent") or None)
+        if rest == ["summary", "by-agent"] and method == "GET":
+            grouped = self.calls.summary_by_agent()
+            return 200, {
+                "agents": [
+                    {
+                        "agent_slug": slug,
+                        "outcomes": outcomes,
+                        "total": sum(outcomes.values()),
+                    }
+                    for slug, outcomes in grouped.items()
+                ]
+            }
         if not rest:
             if method == "GET":
                 records = self.calls.list(

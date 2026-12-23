@@ -111,6 +111,16 @@ class OperatorAppTests(unittest.TestCase):
         status, body = app.dispatch("GET", "/api/calls", query={"limit": "1"})
         self.assertEqual(len(body["calls"]), 1)
 
+    def test_summary_by_agent_endpoint(self) -> None:
+        app = make_app()
+        post(app, "/api/calls", {"call_uuid": CALL_UUID, "agent_slug": "reception"})
+        post(app, f"/api/calls/{CALL_UUID}/finish", {"outcome": "completed"})
+        status, body = app.dispatch("GET", "/api/calls/summary/by-agent")
+        self.assertEqual(
+            (status, body["agents"]),
+            (200, [{"agent_slug": "reception", "outcomes": {"completed": 1}, "total": 1}]),
+        )
+
     def test_dispatch_is_safe_from_multiple_threads(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
@@ -150,6 +160,7 @@ class OperatorAppTests(unittest.TestCase):
             self.assertIn(control, ADMIN_HTML)
         self.assertIn('id="call-tool-calls"', ADMIN_HTML)
         self.assertIn('id="call-turns"', ADMIN_HTML)
+        self.assertIn('id="agent-summary"', ADMIN_HTML)
 
     def test_call_tool_calls_listing(self) -> None:
         app = make_app()
