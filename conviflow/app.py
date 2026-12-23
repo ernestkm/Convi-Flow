@@ -20,7 +20,7 @@ from .errors import ConfigError
 from .freeswitch import ESLClient
 from .media.session import MediaSession
 from .media.websocket import WebSocketServer
-from .operator.agents import AgentStore
+from .operator.agents import Agent, AgentStore
 from .operator.calls import CallStore, CallStoreRecorder
 from .tools import ToolRegistry
 
@@ -143,11 +143,14 @@ class ConviFlowService:
             self.agent_store.close()
             self.agent_store = None
 
-    def _call_tools(self) -> ToolRegistry | None:
-        """Build the default Agent's tool registry, or None when not configured."""
+    def _default_agent(self) -> Agent | None:
+        """Return the configured default Agent, or None when unavailable."""
         if self.agent_store is None:
             return None
-        agent = self.agent_store.get(self.settings.operator.default_agent_slug)
+        return self.agent_store.get(self.settings.operator.default_agent_slug)
+
+    def _tools_for(self, agent: Agent | None) -> ToolRegistry | None:
+        """Build an Agent's tool registry, or None when it has no valid policy."""
         if agent is None:
             return None
         try:
@@ -155,6 +158,9 @@ class ConviFlowService:
         except ConfigError:
             LOGGER.exception("Ignoring invalid tools_policy for Agent %s", agent.slug)
             return None
+
+    def _call_tools(self) -> ToolRegistry | None:
+        return self._tools_for(self._default_agent())
 
     def _stop_admin_api(self) -> None:
         if self.admin_server is not None:
@@ -192,7 +198,8 @@ class ConviFlowService:
             except OSError:
                 LOGGER.info("Media peer closed before handshake completed")
                 return
-            tools = self._call_tools()
+            agent = self._default_agent()
+            tools = self._tools_for(agent)
             telephony = (
                 ESLClient(ESLConfig.from_freeswitch(self.settings.freeswitch))
                 if tools is not None
@@ -205,6 +212,8 @@ class ConviFlowService:
                 tools=tools,
                 telephony=telephony,
                 tool_domain=self.settings.freeswitch.domain,
+                system_prompt=agent.prompt if agent is not None else None,
+                greeting=agent.greeting if agent is not None else None,
             )
             call.serve(media)
         except Exception:

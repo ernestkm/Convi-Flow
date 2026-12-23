@@ -9,8 +9,13 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from conviflow.config import ConversationConfig, FreeSWITCHConfig
-from conviflow.conversation import MAX_TOOL_ROUNDS, TOOL_LIMIT_REPLY, CallSession
+from conviflow.config import ConversationConfig, FreeSWITCHConfig, Settings
+from conviflow.conversation import (
+    MAX_TOOL_ROUNDS,
+    TOOL_LIMIT_REPLY,
+    CallSession,
+    build_call_session,
+)
 from conviflow.freeswitch.esl import ExtensionStatus
 from conviflow.providers.llm import LLMReply, ToolCall
 from conviflow.tools import ToolRegistry
@@ -450,6 +455,36 @@ class CallSessionTests(unittest.TestCase):
             session.handle_idle()
         self.assertEqual(media.disconnects, ["goodbye-timeout"])
         self.assertEqual(esl.hangups, [CALL_UUID])
+
+
+class BuildCallSessionTests(unittest.TestCase):
+    def test_agent_overrides_replace_prompt_and_greeting_only(self) -> None:
+        media = FakeMedia()
+        with patch(
+            "conviflow.providers.voicestudio.configured_speech", return_value=object()
+        ), patch("conviflow.providers.llm.OpenAICompatibleLLM", return_value=object()):
+            session = build_call_session(
+                Settings(),
+                media,
+                system_prompt="Agent prompt.",
+                greeting="Agent greeting.",
+            )
+        defaults = ConversationConfig()
+        self.assertEqual(session.config.system_prompt, "Agent prompt.")
+        self.assertEqual(session.config.greeting, "Agent greeting.")
+        self.assertEqual(session.config.goodbye, defaults.goodbye)
+
+    def test_empty_overrides_keep_the_configured_defaults(self) -> None:
+        media = FakeMedia()
+        with patch(
+            "conviflow.providers.voicestudio.configured_speech", return_value=object()
+        ), patch("conviflow.providers.llm.OpenAICompatibleLLM", return_value=object()):
+            session = build_call_session(
+                Settings(), media, system_prompt="", greeting=""
+            )
+        defaults = ConversationConfig()
+        self.assertEqual(session.config.system_prompt, defaults.system_prompt)
+        self.assertEqual(session.config.greeting, defaults.greeting)
 
 
 class ToolCallingTests(unittest.TestCase):

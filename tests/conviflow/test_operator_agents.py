@@ -58,6 +58,14 @@ class AgentStoreTests(unittest.TestCase):
         self.assertIsNone(store.get("support"))
         self.assertEqual(store.list(), [])
 
+    def test_update_rejects_empty_required_fields(self) -> None:
+        store = make_store()
+        store.create(slug="a", name="A", prompt="p", greeting="g")
+        for field_name in ("name", "prompt", "greeting"):
+            with self.subTest(field=field_name):
+                with self.assertRaisesRegex(ConfigError, "must not be empty"):
+                    store.update("a", **{field_name: "  "})
+
     def test_missing_agent_operations(self) -> None:
         store = make_store()
         with self.assertRaisesRegex(ConfigError, "not found"):

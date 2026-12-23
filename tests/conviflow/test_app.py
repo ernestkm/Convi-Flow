@@ -78,6 +78,11 @@ class FakeCall:
         self.connection.closed_event.wait()
 
 
+class ImmediateCall:
+    def serve(self, _media: object) -> None:
+        return None
+
+
 class ConviFlowServiceTests(unittest.TestCase):
     def test_service_refuses_to_bind_while_audio_fork_is_disabled(self) -> None:
         service = ConviFlowService(Settings())
@@ -157,6 +162,42 @@ class ConviFlowServiceTests(unittest.TestCase):
         finally:
             service._close_agent_store()
             store.close()
+
+    def test_default_agent_prompt_greeting_and_tools_reach_the_call(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        store.create(
+            slug="default",
+            name="Default",
+            prompt="Agent prompt.",
+            greeting="Agent greeting.",
+            tools_policy={"extension_status": {}},
+        )
+        settings = Settings(
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+            operator=OperatorConfig(
+                agents_db=str(store.path), default_agent_slug="default"
+            ),
+        )
+        service = ConviFlowService(settings)
+        captured: dict[str, object] = {}
+
+        def fake_build(_settings: object, _media: object, **kwargs: object) -> ImmediateCall:
+            captured.update(kwargs)
+            return ImmediateCall()
+
+        connection = IdleConnection()
+        try:
+            with patch("conviflow.app.build_call_session", side_effect=fake_build):
+                service._handle_connection(connection)  # type: ignore[arg-type]
+        finally:
+            service._close_agent_store()
+            store.close()
+
+        self.assertEqual(captured["system_prompt"], "Agent prompt.")
+        self.assertEqual(captured["greeting"], "Agent greeting.")
+        self.assertIsNotNone(captured["tools"])
+        self.assertIsNotNone(captured["telephony"])
 
     def test_call_tools_are_disabled_without_an_agent(self) -> None:
         directory = tempfile.mkdtemp(prefix="conviflow-app-")

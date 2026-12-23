@@ -103,8 +103,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (269 Python tests
-and 66 subtests, plus 10 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (273 Python tests
+and 69 subtests, plus 10 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -129,8 +129,9 @@ explicit `mode: any`) and uses `uuid_transfer`; extension status reads
 created or updated, so a malformed policy is rejected instead of silently
 enabling call control.
 
-When `operator.agents_db` is configured, the engine loads the default Agent and
-lets the LLM request those tools during a call (bounded to four tool rounds).
+When `operator.agents_db` is configured, the engine loads the default Agent,
+uses its prompt and greeting for the call, and lets the LLM request those tools
+during a call (bounded to four tool rounds).
 A successful transfer or voicemail handoff ends the Convi-Flow media session
 without hanging up the channel it handed off. `freeswitch.domain` supplies the
 domain for extension and voicemail lookups. Both settings are optional and fail

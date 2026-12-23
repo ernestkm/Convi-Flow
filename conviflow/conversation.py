@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from .audio import rms_pcm16
@@ -508,16 +508,28 @@ def build_call_session(
     tools: ToolRegistry | None = None,
     telephony: TelephonyTools | None = None,
     tool_domain: str = "",
+    system_prompt: str | None = None,
+    greeting: str | None = None,
 ) -> CallSession:
     """Create a session with real providers after validating required secrets.
 
-    Imports are local so config inspection and tests can run without secrets.
+    ``system_prompt`` and ``greeting`` override the configured conversation
+    defaults when an Agent supplies non-empty values. Imports are local so
+    config inspection and tests can run without secrets.
     """
     from .providers.llm import OpenAICompatibleLLM
     from .providers.voicestudio import configured_speech
 
+    conversation = settings.conversation
+    if system_prompt or greeting:
+        conversation = replace(
+            conversation,
+            system_prompt=system_prompt or conversation.system_prompt,
+            greeting=greeting or conversation.greeting,
+        )
+
     return CallSession(
-        config=settings.conversation,
+        config=conversation,
         freeswitch=settings.freeswitch,
         speech=configured_speech(settings.voicestudio),
         llm=OpenAICompatibleLLM(settings.llm),

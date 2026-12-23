@@ -151,6 +151,10 @@ class AgentStore:
             raise ConfigError(f"Unknown Agent fields: {', '.join(sorted(unknown))}")
         if self.get(slug) is None:
             raise ConfigError(f"Agent {slug!r} not found")
+        for required in ("name", "prompt", "greeting"):
+            value = changes.get(required)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ConfigError(f"Agent {required} must not be empty")
         if not changes:
             return self.get(slug)  # type: ignore[return-value]
         assignments: list[str] = []
