@@ -30,7 +30,6 @@ SEND_DTMF_TOOL = "send_dtmf"
 HANGUP_TOOL = "hangup"
 HTTP_LOOKUP_TOOL = "http_lookup"
 MAX_TRANSFER_DESTINATIONS = 64
-MAX_VOICEMAIL_MAILBOXES = 64
 MAX_HTTP_ENDPOINTS = 16
 MAX_HTTP_PARAMS = 16
 MAX_HTTP_PARAM_LENGTH = 256
@@ -39,7 +38,6 @@ MAX_HTTP_LOOKUP_BODY_CHARS = 4000
 DEFAULT_HTTP_TIMEOUT_SEC = 5.0
 TRANSFER_MODES = ("selected", "any")
 TRANSFER_LEGS = ("aleg", "bleg", "both")
-DEFAULT_VOICEMAIL_PROFILE = "default"
 ENDPOINT_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 
@@ -86,16 +84,10 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     ),
     VOICEMAIL_TOOL: ToolDefinition(
         name=VOICEMAIL_TOOL,
-        description="Send the call to a mailbox so the caller can leave a message.",
+        description="Transfer the call to the configured voicemail destination.",
         parameters={
             "type": "object",
-            "properties": {
-                "mailbox": {
-                    "type": "string",
-                    "description": "Mailbox extension to leave the message in.",
-                }
-            },
-            "required": ["mailbox"],
+            "properties": {},
             "additionalProperties": False,
         },
     ),
@@ -163,15 +155,6 @@ class TelephonyTools(Protocol):
         self, extension: str, domain: str, *, profile: str | None = None
     ) -> ExtensionStatus: ...
 
-    def voicemail(
-        self,
-        call_uuid: str,
-        mailbox: str,
-        domain: str,
-        *,
-        profile: str = DEFAULT_VOICEMAIL_PROFILE,
-    ) -> None: ...
-
     def send_dtmf(self, call_uuid: str, digits: str) -> None: ...
 
 
@@ -221,31 +204,28 @@ def _validate_transfer_options(options: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
-    unknown = sorted(set(options) - {"mode", "mailboxes", "profile"})
+    unknown = sorted(set(options) - {"extension", "dialplan", "context"})
     if unknown:
         raise ConfigError(f"Unknown voicemail option: {unknown[0]}")
-    mode = options.get("mode", "selected")
-    if mode not in TRANSFER_MODES:
-        raise ConfigError("voicemail mode must be 'selected' or 'any'")
-    raw_mailboxes = options.get("mailboxes", [])
-    if not isinstance(raw_mailboxes, list):
-        raise ConfigError("voicemail mailboxes must be a list")
-    if len(raw_mailboxes) > MAX_VOICEMAIL_MAILBOXES:
-        raise ConfigError(
-            f"voicemail mailboxes must contain at most {MAX_VOICEMAIL_MAILBOXES} entries"
-        )
-    mailboxes: list[str] = []
-    for raw in raw_mailboxes:
-        mailbox = _validate_token(raw, DESTINATION_PATTERN, "mailbox")
-        if mailbox in mailboxes:
-            raise ConfigError(f"voicemail mailboxes contain a duplicate: {mailbox}")
-        mailboxes.append(mailbox)
-    profile = _validate_token(
-        options.get("profile", DEFAULT_VOICEMAIL_PROFILE),
-        CONTEXT_PATTERN,
-        "voicemail profile",
+    if "extension" not in options:
+        raise ConfigError("voicemail extension is required")
+    extension = _validate_token(
+        options["extension"], DESTINATION_PATTERN, "voicemail extension"
     )
-    return {"mode": mode, "mailboxes": mailboxes, "profile": profile}
+    dialplan = options.get("dialplan")
+    if dialplan is not None:
+        dialplan = _validate_token(dialplan, CONTEXT_PATTERN, "voicemail dialplan")
+    context = options.get("context")
+    if context is not None:
+        context = _validate_token(context, CONTEXT_PATTERN, "voicemail context")
+    if context is not None and dialplan is None:
+        raise ConfigError("voicemail context requires a dialplan")
+    normalized: dict[str, Any] = {"extension": extension}
+    if dialplan is not None:
+        normalized["dialplan"] = dialplan
+    if context is not None:
+        normalized["context"] = context
+    return normalized
 
 
 def _template_fields(template: str) -> list[str]:
@@ -466,28 +446,20 @@ class ToolRegistry:
     def _execute_voicemail(
         self, arguments: Mapping[str, Any], context: ToolContext
     ) -> dict[str, Any]:
-        unknown = sorted(set(arguments) - {"mailbox"})
-        if unknown:
-            raise ToolError(f"Unknown voicemail argument: {unknown[0]}")
-        mailbox = _tool_token(arguments.get("mailbox"), DESTINATION_PATTERN, "mailbox")
+        if arguments:
+            raise ToolError(f"Unknown voicemail argument: {sorted(arguments)[0]}")
         policy = self.policy[VOICEMAIL_TOOL]
-        if policy["mode"] == "selected" and mailbox not in policy["mailboxes"]:
-            raise ToolError(
-                f"Voicemail mailbox {mailbox!r} is not allowed by this Agent's policy"
-            )
-        if not context.domain:
-            raise ToolError("voicemail requires a configured FreeSWITCH domain")
-        context.esl.voicemail(
+        context.esl.transfer(
             context.call_uuid,
-            mailbox,
-            context.domain,
-            profile=policy["profile"],
+            policy["extension"],
+            dialplan=policy.get("dialplan"),
+            context=policy.get("context"),
         )
         return {
             "tool": VOICEMAIL_TOOL,
             "status": "ok",
             "handoff": True,
-            "mailbox": mailbox,
+            "destination": policy["extension"],
         }
 
     def _execute_send_dtmf(

@@ -22,9 +22,9 @@ interface AgentForm {
     extensionStatusEnabled: boolean;
     hangupEnabled: boolean;
     voicemailEnabled: boolean;
-    voicemailMode: Mode;
-    voicemailMailboxes: string;
-    voicemailProfile: string;
+    voicemailExtension: string;
+    voicemailDialplan: string;
+    voicemailContext: string;
     sendDtmfEnabled: boolean;
     httpLookupEnabled: boolean;
     httpLookupEndpoints: string;
@@ -46,9 +46,9 @@ const EMPTY_FORM: AgentForm = {
     extensionStatusEnabled: false,
     hangupEnabled: false,
     voicemailEnabled: false,
-    voicemailMode: 'selected',
-    voicemailMailboxes: '',
-    voicemailProfile: 'default',
+    voicemailExtension: '',
+    voicemailDialplan: '',
+    voicemailContext: '',
     sendDtmfEnabled: false,
     httpLookupEnabled: false,
     httpLookupEndpoints: '',
@@ -74,10 +74,15 @@ function policyFromForm(form: AgentForm): ToolsPolicy {
     if (form.extensionStatusEnabled) policy.extension_status = {};
     if (form.hangupEnabled) policy.hangup = {};
     if (form.voicemailEnabled) {
+        const extension = form.voicemailExtension.trim();
+        const dialplan = form.voicemailDialplan.trim();
+        const context = form.voicemailContext.trim();
+        if (!extension) throw new Error('voicemail needs an extension');
+        if (context && !dialplan) throw new Error('voicemail context needs a dialplan');
         policy.voicemail = {
-            mode: form.voicemailMode,
-            mailboxes: splitList(form.voicemailMailboxes),
-            profile: form.voicemailProfile.trim() || 'default',
+            extension,
+            ...(dialplan ? { dialplan } : {}),
+            ...(context ? { context } : {}),
         };
     }
     if (form.sendDtmfEnabled) policy.send_dtmf = {};
@@ -114,9 +119,9 @@ function formFromAgent(agent: Agent): AgentForm {
         require_registered?: boolean;
     };
     const voicemail = (policy.voicemail ?? {}) as {
-        mode?: Mode;
-        mailboxes?: string[];
-        profile?: string;
+        extension?: string;
+        dialplan?: string;
+        context?: string;
     };
     const httpLookup = (policy.http_lookup ?? {}) as {
         endpoints?: Record<string, string>;
@@ -137,9 +142,9 @@ function formFromAgent(agent: Agent): AgentForm {
         extensionStatusEnabled: 'extension_status' in policy,
         hangupEnabled: 'hangup' in policy,
         voicemailEnabled: 'voicemail' in policy,
-        voicemailMode: voicemail.mode ?? 'selected',
-        voicemailMailboxes: (voicemail.mailboxes ?? []).join(', '),
-        voicemailProfile: voicemail.profile ?? 'default',
+        voicemailExtension: voicemail.extension ?? '',
+        voicemailDialplan: voicemail.dialplan ?? '',
+        voicemailContext: voicemail.context ?? '',
         sendDtmfEnabled: 'send_dtmf' in policy,
         httpLookupEnabled: 'http_lookup' in policy,
         httpLookupEndpoints: Object.entries(httpLookup.endpoints ?? {})
@@ -556,39 +561,38 @@ export default function AgentsPage() {
                                 {form.voicemailEnabled ? (
                                     <div className="ml-6 grid gap-2 sm:grid-cols-3">
                                         <label className="text-xs text-muted-foreground">
-                                            Mode
-                                            <select
-                                                aria-label="Voicemail mode"
-                                                value={form.voicemailMode}
-                                                onChange={(event) =>
-                                                    update('voicemailMode', event.target.value as Mode)
-                                                }
-                                                className={inputClass}
-                                            >
-                                                <option value="selected">selected</option>
-                                                <option value="any">any</option>
-                                            </select>
-                                        </label>
-                                        <label className="text-xs text-muted-foreground">
-                                            Mailboxes (comma separated)
+                                            Extension
                                             <input
-                                                aria-label="Voicemail mailboxes"
-                                                value={form.voicemailMailboxes}
+                                                aria-label="Voicemail extension"
+                                                value={form.voicemailExtension}
                                                 onChange={(event) =>
-                                                    update('voicemailMailboxes', event.target.value)
+                                                    update('voicemailExtension', event.target.value)
                                                 }
                                                 placeholder="1001"
                                                 className={inputClass}
                                             />
                                         </label>
                                         <label className="text-xs text-muted-foreground">
-                                            Profile
+                                            Dialplan
                                             <input
-                                                aria-label="Voicemail profile"
-                                                value={form.voicemailProfile}
+                                                aria-label="Voicemail dialplan"
+                                                value={form.voicemailDialplan}
                                                 onChange={(event) =>
-                                                    update('voicemailProfile', event.target.value)
+                                                    update('voicemailDialplan', event.target.value)
                                                 }
+                                                placeholder="XML"
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                        <label className="text-xs text-muted-foreground">
+                                            Context
+                                            <input
+                                                aria-label="Voicemail context"
+                                                value={form.voicemailContext}
+                                                onChange={(event) =>
+                                                    update('voicemailContext', event.target.value)
+                                                }
+                                                placeholder="pbx.example.com"
                                                 className={inputClass}
                                             />
                                         </label>

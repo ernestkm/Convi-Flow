@@ -35,7 +35,6 @@ class FakeTelephony:
         error: Exception | None = None,
     ) -> None:
         self.transfers: list[tuple[str, str, str, str | None, str | None]] = []
-        self.voicemails: list[tuple[str, str, str, str]] = []
         self.dtmf: list[tuple[str, str]] = []
         self.status_lookups: list[tuple[str, str, str | None]] = []
         self.status = status or ExtensionStatus(
@@ -66,18 +65,6 @@ class FakeTelephony:
             raise self.error
         self.status_lookups.append((extension, domain, profile))
         return self.status
-
-    def voicemail(
-        self,
-        call_uuid: str,
-        mailbox: str,
-        domain: str,
-        *,
-        profile: str = "default",
-    ) -> None:
-        if self.error is not None:
-            raise self.error
-        self.voicemails.append((call_uuid, mailbox, domain, profile))
 
     def send_dtmf(self, call_uuid: str, digits: str) -> None:
         if self.error is not None:
@@ -176,9 +163,25 @@ class ToolsPolicyTests(unittest.TestCase):
     def test_voicemail_policy_normalizes(self) -> None:
         self.assertEqual(
             validate_tools_policy(
-                {"voicemail": {"mailboxes": ["1001"], "profile": "default"}}
+                {
+                    "voicemail": {
+                        "extension": "1001",
+                        "dialplan": "XML",
+                        "context": DOMAIN,
+                    }
+                }
             ),
-            {"voicemail": {"mode": "selected", "mailboxes": ["1001"], "profile": "default"}},
+            {
+                "voicemail": {
+                    "extension": "1001",
+                    "dialplan": "XML",
+                    "context": DOMAIN,
+                }
+            },
+        )
+        self.assertEqual(
+            validate_tools_policy({"voicemail": {"extension": "1001"}}),
+            {"voicemail": {"extension": "1001"}},
         )
 
     def test_http_lookup_policy_normalizes(self) -> None:
@@ -227,12 +230,12 @@ class ToolsPolicyTests(unittest.TestCase):
 
     def test_voicemail_policy_rejects_invalid_options(self) -> None:
         cases = [
-            ({"mode": "always"}, "mode"),
-            ({"mailboxes": "1001"}, "mailboxes"),
-            ({"mailboxes": ["1001", "1001"]}, "duplicate"),
-            ({"mailboxes": ["bad mailbox"]}, "mailbox"),
-            ({"profile": "bad profile"}, "profile"),
-            ({"prefix": "9"}, "Unknown voicemail option"),
+            ({}, "extension"),
+            ({"extension": ""}, "extension"),
+            ({"extension": "bad extension"}, "extension"),
+            ({"extension": "1001", "dialplan": "bad dialplan"}, "dialplan"),
+            ({"extension": "1001", "context": DOMAIN}, "dialplan"),
+            ({"extension": "1001", "profile": "default"}, "Unknown voicemail option"),
         ]
         for options, message in cases:
             with self.subTest(options=options):
@@ -380,44 +383,28 @@ class ToolRegistryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ToolError, message):
                     registry.execute("extension_status", arguments, context(FakeTelephony()))
 
-    def test_voicemail_executes_allowed_mailbox(self) -> None:
+    def test_voicemail_transfers_to_the_configured_destination(self) -> None:
         telephony = FakeTelephony()
         registry = ToolRegistry(
-            {VOICEMAIL_TOOL: {"mailboxes": ["1001"], "profile": "default"}}
+            {
+                VOICEMAIL_TOOL: {
+                    "extension": "1001",
+                    "dialplan": "XML",
+                    "context": DOMAIN,
+                }
+            }
         )
-        result = registry.execute("voicemail", {"mailbox": "1001"}, context(telephony))
+        result = registry.execute("voicemail", {}, context(telephony))
         self.assertEqual(
-            telephony.voicemails, [(CALL_UUID, "1001", DOMAIN, "default")]
+            telephony.transfers, [(CALL_UUID, "1001", "aleg", "XML", DOMAIN)]
         )
         self.assertTrue(result["handoff"])
+        self.assertEqual(result["destination"], "1001")
 
-    def test_voicemail_rejects_mailbox_outside_policy(self) -> None:
-        telephony = FakeTelephony()
-        registry = ToolRegistry({VOICEMAIL_TOOL: {"mailboxes": ["1001"]}})
-        with self.assertRaisesRegex(ToolError, "not allowed"):
-            registry.execute("voicemail", {"mailbox": "1002"}, context(telephony))
-        self.assertEqual(telephony.voicemails, [])
-
-    def test_voicemail_requires_a_domain(self) -> None:
-        registry = ToolRegistry({VOICEMAIL_TOOL: {"mode": "any"}})
-        with self.assertRaisesRegex(ToolError, "domain"):
-            registry.execute(
-                "voicemail",
-                {"mailbox": "1001"},
-                ToolContext(esl=FakeTelephony(), call_uuid=CALL_UUID, domain=""),
-            )
-
-    def test_voicemail_rejects_invalid_arguments(self) -> None:
-        registry = ToolRegistry({VOICEMAIL_TOOL: {"mode": "any"}})
-        for arguments, message in (
-            ({}, "mailbox"),
-            ({"mailbox": ""}, "mailbox"),
-            ({"mailbox": "1001\r\napi status"}, "mailbox"),
-            ({"mailbox": "1001", "extension": "1002"}, "Unknown voicemail argument"),
-        ):
-            with self.subTest(arguments=arguments):
-                with self.assertRaisesRegex(ToolError, message):
-                    registry.execute("voicemail", arguments, context(FakeTelephony()))
+    def test_voicemail_rejects_arguments(self) -> None:
+        registry = ToolRegistry({VOICEMAIL_TOOL: {"extension": "1001"}})
+        with self.assertRaisesRegex(ToolError, "Unknown voicemail argument"):
+            registry.execute("voicemail", {"mailbox": "1001"}, context(FakeTelephony()))
 
     def test_send_dtmf_executes_and_validates(self) -> None:
         telephony = FakeTelephony()

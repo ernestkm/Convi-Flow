@@ -104,8 +104,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (307 Python tests
-and 101 subtests, plus 12 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (303 Python tests
+and 97 subtests, plus 12 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -146,10 +146,10 @@ detail string) and exposed through `/admin/tool-calls` for the console.
 A successful transfer or voicemail handoff ends the Convi-Flow media session
 without hanging up the channel it handed off. `freeswitch.domain` supplies the
 domain for extension and voicemail lookups. Both settings are optional and fail
-closed: without an Agent policy no tool is available. The `voicemail` tool hands
-the call to `mod_voicemail` through the inline dialplan, passing the profile,
-domain, and mailbox as channel variables; it requires `mod_voicemail` to be
-loaded and a provisioned mailbox and domain on the PBX.
+closed: without an Agent policy no tool is available. The `voicemail` tool
+transfers the call to an operator-configured voicemail destination
+(`extension`, with optional `dialplan`/`context`), so messages land in the
+PBX's own mailbox instead of a parallel voicemail index.
 
 ## Roadmap
 

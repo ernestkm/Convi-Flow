@@ -424,6 +424,7 @@ describe('App routing', () => {
                         tools: [
                             { name: 'transfer', description: 'Transfer.', parameters: {} },
                             { name: 'extension_status', description: 'Status.', parameters: {} },
+                            { name: 'voicemail', description: 'Voicemail.', parameters: {} },
                             { name: 'send_dtmf', description: 'DTMF.', parameters: {} },
                             { name: 'hangup', description: 'Hang up.', parameters: {} },
                             { name: 'http_lookup', description: 'Lookup.', parameters: {} },
@@ -467,6 +468,13 @@ describe('App routing', () => {
         await userEvent.click(
             screen.getByRole('checkbox', { name: /Require the destination/ })
         );
+        await userEvent.click(screen.getByRole('checkbox', { name: /voicemail/ }));
+        await userEvent.type(screen.getByLabelText('Voicemail extension'), '1001');
+        await userEvent.type(screen.getByLabelText('Voicemail dialplan'), 'XML');
+        await userEvent.type(
+            screen.getByLabelText('Voicemail context'),
+            'pbx.example.test'
+        );
         await userEvent.click(screen.getByRole('checkbox', { name: /send_dtmf/ }));
         await userEvent.click(screen.getByRole('checkbox', { name: /^hangup/ }));
         await userEvent.click(screen.getByRole('checkbox', { name: /http_lookup/ }));
@@ -485,6 +493,11 @@ describe('App routing', () => {
                             mode: 'selected',
                             destinations: ['1001', '1002'],
                             require_registered: true,
+                        },
+                        voicemail: {
+                            extension: '1001',
+                            dialplan: 'XML',
+                            context: 'pbx.example.test',
                         },
                         send_dtmf: {},
                         hangup: {},

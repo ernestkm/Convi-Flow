@@ -4,14 +4,16 @@
 
 ## What is already in place
 
-- `mod_voicemail` is installed and loaded on the target host, and is persisted
-  in `/etc/freeswitch/autoload_configs/modules.conf.xml` (backup:
-  `modules.conf.xml.bak-conviflow`).
-- The `voicemail` telephony tool is implemented. It sets
-  `voicemail_profile_name`, `voicemail_domain_name`, and `voicemail_id` on the
-  channel, then runs `uuid_transfer <uuid> voicemail inline`.
-- The tool is policy-gated per Agent (`{"voicemail": {"mailboxes": ["1001"]}}`)
-  and is not enabled anywhere by default.
+- The `voicemail` telephony tool transfers the call to a PBX voicemail
+  destination:
+  `{"voicemail": {"extension": "1001", "dialplan": "XML", "context": "hpbx01.hostedservices.cloud"}}`.
+  `dialplan` and `context` are optional; when omitted, the channel's current
+  dialplan context is used. The tool is policy-gated per Agent and is not
+  enabled anywhere by default.
+- `mod_voicemail` is installed and loaded on the target host (persisted in
+  `/etc/freeswitch/autoload_configs/modules.conf.xml`, backup:
+  `modules.conf.xml.bak-conviflow`). Its `vm_*` APIs are useful for mailbox
+  inspection, but the tool no longer invokes its application directly.
 
 ## Current provisioning
 
@@ -27,9 +29,10 @@ directory entries. The domain and mailbox above were created on the PBX side.
 
 ## What remains
 
-A live deposit test: place one call, let the Agent transfer it to voicemail for
-`1001`, leave a short message, confirm `vm_boxcount` increases, play it back,
-and delete it. This needs a test call window and an approved caller/extension.
+A live test of the new tool path: place one call, let the Agent transfer it to
+`1001`, leave a short message, and confirm it appears in the FusionPBX voicemail
+view (or via `*98`). This needs a test call window and an approved
+caller/extension.
 
 ## Information I need from you
 
@@ -56,23 +59,25 @@ and delete it. This needs a test call window and an approved caller/extension.
 - Root cause: the FusionPBX dialplan runs its own Lua voicemail application
   (`lua(app.lua voicemail)`), while `vm_boxcount`/`vm_list` read mod_voicemail's
   separate SQLite index. The files are shared, the message index is not.
-- Consequence: confirm messages in the FusionPBX UI or by dialing `*98` from a
-  registered extension. The current `voicemail` tool invokes mod_voicemail
-  directly, so it may not appear in FusionPBX's mailbox view. Align it with the
-  PBX voicemail destination before relying on it in production.
+- FusionPBX confirmed the message in its voicemail view.
+- The `voicemail` tool was then changed to transfer to the PBX voicemail
+  destination instead of invoking mod_voicemail directly, so messages land in
+  FusionPBX's mailbox index. The inline evidence above documents why.
 
-## Test procedure once provisioned
+## Test procedure
 
-1. Enable `voicemail` in the test Agent's tools policy with that mailbox.
+1. Enable `voicemail` in the test Agent's tools policy with extension `1001`
+   (and the domain as context if the call's context differs).
 2. Place one test call, ask the agent to leave a message, and speak a short
    test sentence.
-3. Confirm the mailbox has one new message with `vm_boxcount` or FusionPBX.
-4. Play it back, then delete the test message.
-5. Remove the test Agent policy or set it back to disabled.
+3. Confirm the message appears in the FusionPBX voicemail view (`*98` from
+   extension 1002 also works).
+4. Remove the test message and the test Agent policy.
 
 ## Evidence and cleanup
 
-- Capture the `vm_boxcount` output before and after, plus redacted log lines.
-- Delete the test message and, if a temporary directory entry was approved,
-  restore the previous directory files.
-- Do not record or commit caller audio.
+- Capture the FusionPBX voicemail view (or `*98` confirmation) and redacted log
+  lines.
+- Delete the test message afterwards; keep or delete test recordings
+  deliberately.
+- Do not commit caller audio.
