@@ -70,6 +70,7 @@ ADMIN_HTML = """<!doctype html>
 </form>
 
 <h2>Recent calls</h2>
+<input id="call-search" placeholder="search UUID or agent">
 <select id="call-filter">
   <option value="">All outcomes</option>
   <option value="active">Active</option>
@@ -127,8 +128,10 @@ async function api(path, options = {}) {
 function renderCalls() {
   const filter = document.getElementById('call-filter').value;
   const agent = document.getElementById('agent-filter').value;
+  const term = document.getElementById('call-search').value.trim().toLowerCase();
   document.getElementById('calls').innerHTML = callRows
     .filter((c) => (!filter || c.outcome === filter) && (!agent || c.agent_slug === agent))
+    .filter((c) => !term || c.call_uuid.toLowerCase().includes(term) || c.agent_slug.toLowerCase().includes(term))
     .map((c) => `<tr><td>${esc(c.started_at)}</td><td>${esc(c.agent_slug)}</td><td>${esc(c.direction)}</td><td>${esc(c.outcome)}</td><td>${Math.round(c.duration_sec)}s</td><td><button data-call-detail="${esc(c.call_uuid)}">Details</button></td></tr>`)
     .join('');
 }
@@ -227,6 +230,7 @@ providerForm.addEventListener('submit', async (event) => {
 providerCancel.addEventListener('click', resetProviderForm);
 document.getElementById('call-filter').addEventListener('change', renderCalls);
 document.getElementById('agent-filter').addEventListener('change', renderCalls);
+document.getElementById('call-search').addEventListener('input', renderCalls);
 let selectedCall = null;
 async function showCall(callUuid) {
   const call = await api('/api/calls/' + encodeURIComponent(callUuid));

@@ -137,6 +137,7 @@ class OperatorAppTests(unittest.TestCase):
         for field in ('name="provider"', 'name="voice"', 'name="enabled"', 'name="tools_policy"'):
             self.assertIn(field, ADMIN_HTML)
         self.assertIn('id="settings"', ADMIN_HTML)
+        self.assertIn('id="call-search"', ADMIN_HTML)
 
     def test_settings_reports_runtime_without_secrets(self) -> None:
         app = make_app()
