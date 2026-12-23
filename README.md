@@ -103,8 +103,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (211 Python tests
-and 29 subtests, plus 8 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (239 Python tests
+and 45 subtests, plus 8 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -119,6 +119,17 @@ restart), disabled by default and documented in the
 [deployment runbook](docs/CONVI_FLOW/DEPLOYMENT.md). When `operator.calls_db`
 is configured, the engine records call lifecycle rows in SQLite and exposes
 bounded, metadata-free call history and summary endpoints.
+
+The engine also includes a bounded telephony tool registry (`conviflow/tools.py`)
+with `transfer` and `extension_status`. A tool runs only when an Agent's
+`tools_policy` enables it, and its destinations and arguments must pass
+validation: transfer is limited to the policy's allowlisted extensions (or an
+explicit `mode: any`) and uses `uuid_transfer`; extension status reads
+`sofia_contact` for registration. Policies are validated when an Agent is
+created or updated, so a malformed policy is rejected instead of silently
+enabling call control. Voicemail tools are not included yet: `mod_voicemail` is
+not loaded on the target host and no voicemail application is registered there,
+so the invocation path cannot be verified.
 
 ## Roadmap
 

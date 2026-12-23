@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 from conviflow.config import ESLConfig
 from conviflow.errors import CallControlError, ConfigError, MediaProtocolError, ProviderError
-from conviflow.freeswitch.esl import ESLClient, ESLEvent
+from conviflow.freeswitch.esl import ESLClient, ESLEvent, ExtensionStatus
 from conviflow.media.session import MediaSession
 from conviflow.media.websocket import (
     MAX_CONTROL_FRAME_BYTES,
@@ -581,6 +581,90 @@ class ESLConfigTests(unittest.TestCase):
             client.api("status\r\napi status")
         with self.assertRaisesRegex(CallControlError, "stereo"):
             client.start_audio_fork(CALL_UUID, "ws://127.0.0.1:8091/media", mix_type="stereo")
+
+    def test_transfer_and_extension_status_commands(self) -> None:
+        replies = [
+            b"+OK accepted\r\n\r\n",
+            b"+OK accepted\r\n\r\n+OK Transferring\r\n\r\n",
+            b"+OK accepted\r\n\r\nReply-Text: +OK sip:1001@10.0.0.5\r\n\r\n",
+            b"+OK accepted\r\n\r\nReply-Text: +OK error/user_not_registered\r\n\r\n",
+        ]
+        sockets: list[FakeSocket] = []
+
+        def factory(_address: tuple[str, int], _timeout: float) -> FakeSocket:
+            sock = FakeSocket(replies[len(sockets)])
+            sockets.append(sock)
+            return sock
+
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=factory)
+            client.connect()
+            client.transfer(CALL_UUID, "1001")
+            status = client.extension_status("1001", "pbx.example.test")
+            missing = client.extension_status("1002", "pbx.example.test")
+
+        self.assertEqual(
+            sockets[1].sent[-1], f"api uuid_transfer {CALL_UUID} 1001\n\n".encode()
+        )
+        self.assertEqual(
+            sockets[2].sent[-1], b"api sofia_contact 1001@pbx.example.test\n\n"
+        )
+        self.assertEqual(
+            status,
+            ExtensionStatus(
+                extension="1001",
+                domain="pbx.example.test",
+                contact="sip:1001@10.0.0.5",
+                registered=True,
+            ),
+        )
+        self.assertFalse(missing.registered)
+        self.assertEqual(missing.contact, "")
+
+    def test_transfer_options_and_argument_validation(self) -> None:
+        fake = FakeSocket(b"+OK accepted\r\n\r\n+OK Transferring\r\n\r\n" * 2)
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=lambda _address, _timeout: fake)
+            client.connect()
+            client.transfer(
+                CALL_UUID,
+                "1001",
+                leg="both",
+                dialplan="XML",
+                context="pbx.example.test",
+            )
+            with self.assertRaisesRegex(CallControlError, "leg"):
+                client.transfer(CALL_UUID, "1001", leg="side")
+            with self.assertRaisesRegex(CallControlError, "dialplan"):
+                client.transfer(CALL_UUID, "1001", context="pbx.example.test")
+            with self.assertRaisesRegex(CallControlError, "destination"):
+                client.transfer(CALL_UUID, "1001\r\napi status")
+            with self.assertRaisesRegex(CallControlError, "UUID"):
+                client.transfer("call-1", "1001")
+
+        commands = b"".join(fake.sent).decode()
+        self.assertIn(
+            f"uuid_transfer {CALL_UUID} -both 1001 XML pbx.example.test", commands
+        )
+        self.assertNotIn("leg=side", commands)
+
+    def test_extension_status_propagates_api_errors(self) -> None:
+        replies = [
+            b"+OK accepted\r\n\r\n",
+            b"+OK accepted\r\n\r\n-ERR no reply\r\n\r\n",
+        ]
+        sockets: list[FakeSocket] = []
+
+        def factory(_address: tuple[str, int], _timeout: float) -> FakeSocket:
+            sock = FakeSocket(replies[len(sockets)])
+            sockets.append(sock)
+            return sock
+
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=factory)
+            client.connect()
+            with self.assertRaisesRegex(CallControlError, "no reply"):
+                client.extension_status("1001", "pbx.example.test")
 
 
 def _capture_logs() -> object:

@@ -22,5 +22,9 @@ class CallControlError(TelephonyError):
     """A FreeSWITCH ESL call-control operation failed."""
 
 
+class ToolError(ConviFlowError):
+    """A telephony tool request was disabled, invalid, or failed."""
+
+
 class MediaProtocolError(ConviFlowError):
     """A media WebSocket peer violated the expected protocol."""

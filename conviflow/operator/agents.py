@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ..errors import ConfigError
+from ..tools import validate_tools_policy
 
 SLUG_PATTERN = re.compile(r"[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?")
 UPDATABLE_FIELDS = ("name", "prompt", "greeting", "provider", "voice", "enabled", "tools_policy")
@@ -120,6 +121,7 @@ class AgentStore:
             raise ConfigError("Agent name, prompt and greeting must not be empty")
         if self.get(slug) is not None:
             raise ConfigError(f"Agent {slug!r} already exists")
+        policy = validate_tools_policy(tools_policy)
         now = _now()
         self._db.execute(
             "INSERT INTO agents "
@@ -133,7 +135,7 @@ class AgentStore:
                 provider,
                 voice,
                 int(enabled),
-                json.dumps(tools_policy or {}, sort_keys=True),
+                json.dumps(policy, sort_keys=True),
                 now,
                 now,
             ),
@@ -157,7 +159,7 @@ class AgentStore:
             if key == "enabled":
                 value = int(bool(value))
             elif key == "tools_policy":
-                value = json.dumps(value, sort_keys=True)
+                value = json.dumps(validate_tools_policy(value), sort_keys=True)
             assignments.append(f"{key} = ?")
             values.append(value)
         assignments.append("updated_at = ?")

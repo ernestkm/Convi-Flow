@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 import uuid
 from dataclasses import dataclass, field
@@ -16,6 +17,13 @@ from ..errors import CallControlError, ProviderError
 LOGGER = logging.getLogger(__name__)
 REDACTED = "<redacted>"
 SocketFactory = Callable[[tuple[str, int], float], Any]
+
+# Extension, dialplan, and domain tokens are single shell-free words: the ESL
+# command is assembled from them, so anything with whitespace is rejected.
+DESTINATION_PATTERN = re.compile(r"[0-9A-Za-z*#+][0-9A-Za-z*#+_.-]{0,63}")
+CONTEXT_PATTERN = re.compile(r"[0-9A-Za-z_.-]{1,64}")
+DOMAIN_PATTERN = re.compile(r"[0-9A-Za-z](?:[0-9A-Za-z.-]{0,251}[0-9A-Za-z])?")
+TRANSFER_LEGS = {"aleg": None, "bleg": "-bleg", "both": "-both"}
 
 
 def _require_call_uuid(value: str) -> str:
@@ -31,6 +39,15 @@ def _require_call_uuid(value: str) -> str:
 def _reject_crlf(value: str, name: str) -> str:
     if "\r" in value or "\n" in value:
         raise CallControlError(f"{name} must not contain CR/LF")
+    return value
+
+
+def _require_pattern(value: object, pattern: re.Pattern[str], name: str) -> str:
+    if not isinstance(value, str):
+        raise CallControlError(f"{name} must be a single token")
+    _reject_crlf(value, name)
+    if pattern.fullmatch(value) is None:
+        raise CallControlError(f"{name} must be a single token")
     return value
 
 
@@ -57,6 +74,16 @@ class ESLEvent:
     def parse_bytes(cls, data: bytes) -> "ESLEvent | None":
         parsed = parse_event(data)
         return parsed[0] if parsed else None
+
+
+@dataclass(frozen=True)
+class ExtensionStatus:
+    """Registration state for one extension as reported by sofia_contact."""
+
+    extension: str
+    domain: str
+    contact: str
+    registered: bool
 
 
 def _header_end(data: bytes) -> tuple[int, int] | None:
@@ -202,6 +229,64 @@ class ESLClient:
                 return
             raise
 
+    def transfer(
+        self,
+        call_uuid: str,
+        destination: str,
+        *,
+        leg: str = "aleg",
+        dialplan: str | None = None,
+        context: str | None = None,
+    ) -> None:
+        """Transfer a call leg to an extension using uuid_transfer."""
+        uuid_value = _require_call_uuid(call_uuid)
+        destination_value = _require_pattern(
+            destination, DESTINATION_PATTERN, "Transfer destination"
+        )
+        if leg not in TRANSFER_LEGS:
+            raise CallControlError("Transfer leg must be aleg, bleg or both")
+        if context is not None and dialplan is None:
+            raise CallControlError("Transfer context requires a dialplan")
+        arguments = [uuid_value]
+        flag = TRANSFER_LEGS[leg]
+        if flag is not None:
+            arguments.append(flag)
+        arguments.append(destination_value)
+        if dialplan is not None:
+            arguments.append(
+                _require_pattern(dialplan, CONTEXT_PATTERN, "Transfer dialplan")
+            )
+        if context is not None:
+            arguments.append(
+                _require_pattern(context, CONTEXT_PATTERN, "Transfer context")
+            )
+        self._require_ok(self.api(f"uuid_transfer {' '.join(arguments)}"))
+
+    def extension_status(
+        self,
+        extension: str,
+        domain: str,
+        *,
+        profile: str | None = None,
+    ) -> ExtensionStatus:
+        """Look up whether an extension is registered via sofia_contact."""
+        user = _require_pattern(extension, DESTINATION_PATTERN, "Extension")
+        domain_value = _require_pattern(domain, DOMAIN_PATTERN, "Domain")
+        target = f"{user}@{domain_value}"
+        if profile is not None:
+            profile_value = _require_pattern(profile, CONTEXT_PATTERN, "Profile")
+            target = f"{profile_value}/{target}"
+        text = self.api(f"sofia_contact {target}").strip()
+        if text.startswith("+OK"):
+            text = text[3:].strip()
+        if not text or text.startswith("error/"):
+            return ExtensionStatus(
+                extension=user, domain=domain_value, contact="", registered=False
+            )
+        return ExtensionStatus(
+            extension=user, domain=domain_value, contact=text, registered=True
+        )
+
     def start_audio_fork(
         self,
         call_uuid: str,
@@ -308,4 +393,12 @@ class ESLClient:
 # Backwards-compatible name for earlier imports.
 EventHeaders = ESLEvent
 
-__all__ = ["ESLClient", "ESLCommand", "ESLEvent", "EventHeaders", "is_ok", "reply_text"]
+__all__ = [
+    "ESLClient",
+    "ESLCommand",
+    "ESLEvent",
+    "EventHeaders",
+    "ExtensionStatus",
+    "is_ok",
+    "reply_text",
+]

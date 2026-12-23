@@ -79,6 +79,17 @@ class AgentStoreTests(unittest.TestCase):
         )
         self.assertEqual(store.get("dispatch").tools_policy, policy)
 
+    def test_invalid_tools_policy_is_rejected(self) -> None:
+        store = make_store()
+        with self.assertRaisesRegex(ConfigError, "Unknown tool"):
+            store.create(
+                slug="bad", name="Bad", prompt="p", greeting="g", tools_policy={"dial": {}}
+            )
+        store.create(slug="good", name="Good", prompt="p", greeting="g")
+        with self.assertRaisesRegex(ConfigError, "Unknown tool"):
+            store.update("good", tools_policy={"dial": {}})
+        self.assertEqual(store.get("good").tools_policy, {})
+
     def test_list_orders_by_name(self) -> None:
         store = make_store()
         store.create(slug="b", name="Bravo", prompt="p", greeting="g")
