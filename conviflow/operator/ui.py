@@ -9,6 +9,7 @@ ADMIN_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Convi-Flow Admin</title>
 <style>
   :root { color-scheme: light dark; }
@@ -33,6 +34,13 @@ ADMIN_HTML = """<!doctype html>
 <div class="sub">Developed By Ernest Manamela · operator console</div>
 <div class="cards" id="cards"></div>
 <div id="notice"></div>
+
+<form id="login-form" hidden>
+  <input name="username" placeholder="username" autocomplete="username" required>
+  <input name="password" type="password" placeholder="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+  <button type="button" id="logout">Sign out</button>
+</form>
 
 <h2>Agents</h2>
 <table><thead><tr><th>Slug</th><th>Name</th><th>Provider</th><th>Voice</th><th>Enabled</th><th></th></tr></thead><tbody id="agents"></tbody></table>
@@ -67,6 +75,7 @@ ADMIN_HTML = """<!doctype html>
   <option value="failed">Failed</option>
   <option value="no_response">No response</option>
 </select>
+<select id="agent-filter"><option value="">All agents</option></select>
 <table><thead><tr><th>Started</th><th>Agent</th><th>Direction</th><th>Outcome</th><th>Duration</th><th></th></tr></thead><tbody id="calls"></tbody></table>
 
 <div id="call-detail" hidden>
@@ -89,8 +98,18 @@ ADMIN_HTML = """<!doctype html>
 let callRows = [];
 const notice = (text) => { document.getElementById('notice').textContent = text || ''; };
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(path, options) {
-  const response = await fetch(path, options);
+const AUTH_KEY = 'conviflow-auth';
+const loginForm = document.getElementById('login-form');
+const storedAuth = () => sessionStorage.getItem(AUTH_KEY);
+const basicAuth = (user, pass) =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(user + ':' + pass)));
+const showLogin = () => { loginForm.hidden = false; };
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const auth = storedAuth();
+  if (auth) headers.authorization = 'Basic ' + auth;
+  const response = await fetch(path, { ...options, headers });
+  if (response.status === 401) showLogin();
   if (!response.ok) {
     let detail = '';
     try { detail = (await response.json()).error || ''; } catch (_) {}
@@ -100,8 +119,9 @@ async function api(path, options) {
 }
 function renderCalls() {
   const filter = document.getElementById('call-filter').value;
+  const agent = document.getElementById('agent-filter').value;
   document.getElementById('calls').innerHTML = callRows
-    .filter((c) => !filter || c.outcome === filter)
+    .filter((c) => (!filter || c.outcome === filter) && (!agent || c.agent_slug === agent))
     .map((c) => `<tr><td>${esc(c.started_at)}</td><td>${esc(c.agent_slug)}</td><td>${esc(c.direction)}</td><td>${esc(c.outcome)}</td><td>${Math.round(c.duration_sec)}s</td><td><button data-call-detail="${esc(c.call_uuid)}">Details</button></td></tr>`)
     .join('');
 }
@@ -117,6 +137,12 @@ async function load() {
       `<tr><td>${esc(p.key)}</td><td>${esc(p.name)}</td><td>${esc(p.kind)}</td><td>${esc(p.base_url)}</td><td>${esc(p.api_key_env)}</td>` +
       `<td><button data-edit-provider="${esc(p.key)}">Edit</button> <button class="danger" data-delete-provider="${esc(p.key)}">Delete</button></td></tr>`).join('');
     callRows = calls.calls;
+    const agentFilter = document.getElementById('agent-filter');
+    const selectedAgent = agentFilter.value;
+    const slugs = [...new Set([...agents.agents.map((a) => a.slug), ...callRows.map((c) => c.agent_slug)])].sort();
+    agentFilter.innerHTML = '<option value="">All agents</option>' +
+      slugs.map((slug) => `<option value="${esc(slug)}">${esc(slug)}</option>`).join('');
+    agentFilter.value = slugs.includes(selectedAgent) ? selectedAgent : '';
     renderCalls();
     const cards = [['Agents', agents.agents.length], ['Providers', providers.providers.length],
       ['Calls', Object.values(summary).reduce((a, b) => a + b, 0)],
@@ -172,6 +198,7 @@ providerForm.addEventListener('submit', async (event) => {
 });
 providerCancel.addEventListener('click', resetProviderForm);
 document.getElementById('call-filter').addEventListener('change', renderCalls);
+document.getElementById('agent-filter').addEventListener('change', renderCalls);
 let selectedCall = null;
 async function showCall(callUuid) {
   const call = await api('/api/calls/' + encodeURIComponent(callUuid));
@@ -232,6 +259,18 @@ document.addEventListener('click', async (event) => {
       }
     }
   } catch (error) { notice(error.message); }
+});
+loginForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  sessionStorage.setItem(AUTH_KEY, basicAuth(loginForm.username.value, loginForm.password.value));
+  loginForm.reset();
+  loginForm.hidden = true;
+  await load();
+});
+document.getElementById('logout').addEventListener('click', () => {
+  sessionStorage.removeItem(AUTH_KEY);
+  showLogin();
+  notice('Signed out.');
 });
 load();
 setInterval(load, 5000);

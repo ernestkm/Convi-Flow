@@ -132,6 +132,8 @@ class OperatorAppTests(unittest.TestCase):
         self.assertIn("Convi-Flow Admin", ADMIN_HTML)
         self.assertIn("/api/agents", ADMIN_HTML)
         self.assertIn("Developed By Ernest Manamela", ADMIN_HTML)
+        self.assertIn('id="agent-filter"', ADMIN_HTML)
+        self.assertIn('id="login-form"', ADMIN_HTML)
 
     def test_cross_origin_and_non_json_requests_are_rejected(self) -> None:
         app = make_app()
@@ -174,6 +176,8 @@ class OperatorAppTests(unittest.TestCase):
             os.environ, {"CONVIFLOW_ADMIN_USER": "admin", "CONVIFLOW_ADMIN_PASSWORD": "pw"}
         ):
             self.assertEqual(app.dispatch("GET", "/api/agents")[0], 401)
+            # The UI shell path stays reachable so the login form can render.
+            self.assertEqual(app.dispatch("GET", "/")[0], 200)
             token = base64.b64encode(b"admin:pw").decode()
             status, _ = app.dispatch(
                 "GET", "/api/agents", headers={"authorization": f"Basic {token}"}

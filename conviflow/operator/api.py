@@ -92,7 +92,9 @@ class OperatorApp:
         origin = headers.get("origin")
         if origin and not _origin_allowed(origin):
             return 403, {"error": "origin not allowed"}
-        if not self._authorized(headers):
+        if not self._authorized(headers) and not (
+            method.upper() == "GET" and path.split("?")[0] in ("/", "/ui")
+        ):
             return 401, {"error": "unauthorized"}
         if body and method.upper() in {"POST", "PATCH", "DELETE"}:
             content_type = headers.get("content-type", "").split(";")[0].strip().lower()
@@ -241,13 +243,14 @@ def make_handler(app: OperatorApp) -> type[BaseHTTPRequestHandler]:
 
         def _handle(self) -> None:
             parsed = urlparse(self.path)
-            if self.command == "GET" and parsed.path in ("/", "/ui"):
+            if self.command in ("GET", "HEAD") and parsed.path in ("/", "/ui"):
                 data = ADMIN_HTML.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
-                self.wfile.write(data)
+                if self.command == "GET":
+                    self.wfile.write(data)
                 return
             try:
                 length = int(self.headers.get("content-length") or 0)
@@ -271,7 +274,9 @@ def make_handler(app: OperatorApp) -> type[BaseHTTPRequestHandler]:
                 return
             data = json.dumps(payload, separators=(",", ":")).encode()
             self.send_response(status)
-            if status == 401:
+            if status == 401 and parsed.path.startswith("/api"):
+                # Only challenge API paths: a challenge on any other path makes
+                # the browser pop its native sign-in dialog over the UI shell.
                 self.send_header("WWW-Authenticate", 'Basic realm="Convi-Flow"')
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -279,6 +284,7 @@ def make_handler(app: OperatorApp) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(data)
 
         do_GET = _handle
+        do_HEAD = _handle
         do_POST = _handle
         do_PATCH = _handle
         do_DELETE = _handle
