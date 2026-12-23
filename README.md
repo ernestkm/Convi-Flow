@@ -103,19 +103,22 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (60 tests, 14
-subtests). Controlled target checks established authenticated two-way binary
-media over the public WSS route, but the real STT path was capacity-limited on
-the target host (CPU-only speech engine, ~72× realtime) before a full
-conversation completed. No production-readiness or successful-conversation
-claim is implied. The source example keeps `audio_fork_available` as `false`;
-a private runtime may enable it only after a pinned, license-verified media
-module is installed and validated on the target.
+clients, deployment examples, and focused automated tests (211 Python tests
+and 29 subtests, plus 8 frontend Vitest cases). Controlled target checks
+established authenticated two-way binary media over the public WSS route, but
+the real STT path was capacity-limited on the target host (CPU-only speech
+engine, ~72× realtime) before a full conversation completed. No
+production-readiness or successful-conversation claim is implied. The source
+example keeps `audio_fork_available` as `false`; a private runtime may enable
+it only after a pinned, license-verified media module is installed and
+validated on the target.
 
-The service also includes an optional, authenticated, loopbound operator admin
-API (status, active calls, logs, config validation, controlled restart),
-disabled by default and documented in the
-[deployment runbook](docs/CONVI_FLOW/DEPLOYMENT.md).
+The service also includes an optional, authenticated, loopback operator admin
+API (status, active calls, call history, logs, config validation, controlled
+restart), disabled by default and documented in the
+[deployment runbook](docs/CONVI_FLOW/DEPLOYMENT.md). When `operator.calls_db`
+is configured, the engine records call lifecycle rows in SQLite and exposes
+bounded, metadata-free call history and summary endpoints.
 
 ## Roadmap
 
@@ -123,18 +126,26 @@ An operator **Admin UI** (login, dashboard, configuration, logs, call activity)
 is being delivered per the project owner's 2026-12-01 decision, by porting and
 rebranding the inherited upstream console against Convi-Flow's own engine and
 configuration. `admin_ui/frontend` is the Convi-Flow-identity shell (login,
-dashboard, config editor, log viewer), and `admin_ui/backend` is a FastAPI
-service that hosts the built assets, signs session cookies against the admin
-credentials, and applies configuration through the engine admin API (validate,
+dashboard, call history, config editor, log viewer), and `admin_ui/backend`
+is a FastAPI service that hosts the built assets, signs session cookies
+against the admin credentials, proxies bounded admin-API reads including call
+history, and applies configuration through the engine admin API (validate,
 atomic write, controlled restart). It ships as an optional `admin-ui` Compose
 profile service bound to loopback; the engine deployment itself stays headless
-unless that profile is started. The full menu of upstream
-features under consideration, with effort estimates, is in the
+unless that profile is started. Call History is the first capability-linked
+page and reads the engine's authenticated `/admin/calls` endpoints directly;
+the separate `conviflow.operator` service on loopback 8088 remains a local
+JSON/HTML data surface and is not proxied by the console. Remaining pages
+(tools/agents and realtime providers) land as those engine capabilities ship.
+The full menu of upstream features under consideration, with effort
+estimates, is in the
 [upstream feature gap analysis](docs/superpowers/specs/2026-12-01-upstream-feature-gap-analysis.md).
 
 ## Repository layout
 
 - `conviflow/` — service, configuration, ESL, media, and provider implementation.
+- `conviflow/operator/` — optional loopback operator data API and SQLite stores
+  for agents, providers, and call history.
 - `tests/conviflow/` — isolated tests using synthetic data and local fakes.
 - `admin_ui/frontend/` — Admin UI frontend (Vite, React, TypeScript, Vitest).
 - `admin_ui/backend/` — Admin UI backend (`convi_ui`): serves the built

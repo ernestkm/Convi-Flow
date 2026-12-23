@@ -80,14 +80,18 @@ class CallStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(self.path), check_same_thread=False)
+        # The connection is shared by media call threads and the admin API;
+        # serialize access so concurrent reads and writes stay consistent.
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=5.0)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(_SCHEMA)
         self._db.commit()
 
     def close(self) -> None:
-        self._db.close()
+        with self._lock:
+            self._db.close()
 
     @staticmethod
     def _row_to_record(row: sqlite3.Row) -> CallRecord:
@@ -105,7 +109,8 @@ class CallStore:
 
     def get(self, call_uuid: str) -> CallRecord | None:
         call_uuid = _canonical_uuid(call_uuid)
-        row = self._db.execute("SELECT * FROM calls WHERE call_uuid = ?", (call_uuid,)).fetchone()
+        with self._lock:
+            row = self._db.execute("SELECT * FROM calls WHERE call_uuid = ?", (call_uuid,)).fetchone()
         return self._row_to_record(row) if row else None
 
     def start(
@@ -122,23 +127,24 @@ class CallStore:
             raise ConfigError("agent_slug must not be empty")
         if direction not in DIRECTIONS:
             raise ConfigError(f"direction must be one of {', '.join(sorted(DIRECTIONS))}")
-        if self.get(call_uuid) is not None:
-            raise ConfigError(f"Call {call_uuid!r} already exists")
-        self._db.execute(
-            "INSERT INTO calls "
-            "(call_uuid, agent_slug, direction, started_at, outcome, metadata) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                call_uuid,
-                agent_slug.strip(),
-                direction,
-                started_at or _now(),
-                ACTIVE,
-                json.dumps(metadata or {}, sort_keys=True),
-            ),
-        )
-        self._db.commit()
-        record = self.get(call_uuid)
+        with self._lock:
+            if self.get(call_uuid) is not None:
+                raise ConfigError(f"Call {call_uuid!r} already exists")
+            self._db.execute(
+                "INSERT INTO calls "
+                "(call_uuid, agent_slug, direction, started_at, outcome, metadata) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    call_uuid,
+                    agent_slug.strip(),
+                    direction,
+                    started_at or _now(),
+                    ACTIVE,
+                    json.dumps(metadata or {}, sort_keys=True),
+                ),
+            )
+            self._db.commit()
+            record = self.get(call_uuid)
         assert record is not None
         return record
 
@@ -152,23 +158,24 @@ class CallStore:
         call_uuid = _canonical_uuid(call_uuid)
         if outcome not in FINAL_OUTCOMES:
             raise ConfigError(f"outcome must be one of {', '.join(sorted(FINAL_OUTCOMES))}")
-        record = self.get(call_uuid)
-        if record is None:
-            raise ConfigError(f"Call {call_uuid!r} not found")
-        ended_at = _now()
-        self._db.execute(
-            "UPDATE calls SET outcome = ?, ended_at = ?, duration_sec = ?, hangup_cause = ? "
-            "WHERE call_uuid = ?",
-            (
-                outcome,
-                ended_at,
-                _seconds_between(record.started_at, ended_at),
-                hangup_cause,
-                call_uuid,
-            ),
-        )
-        self._db.commit()
-        finished = self.get(call_uuid)
+        with self._lock:
+            record = self.get(call_uuid)
+            if record is None:
+                raise ConfigError(f"Call {call_uuid!r} not found")
+            ended_at = _now()
+            self._db.execute(
+                "UPDATE calls SET outcome = ?, ended_at = ?, duration_sec = ?, hangup_cause = ? "
+                "WHERE call_uuid = ?",
+                (
+                    outcome,
+                    ended_at,
+                    _seconds_between(record.started_at, ended_at),
+                    hangup_cause,
+                    call_uuid,
+                ),
+            )
+            self._db.commit()
+            finished = self.get(call_uuid)
         assert finished is not None
         return finished
 
@@ -181,23 +188,25 @@ class CallStore:
     ) -> list[CallRecord]:
         limit = max(1, min(int(limit), MAX_PAGE_SIZE))
         offset = max(0, int(offset))
-        if agent_slug:
-            rows = self._db.execute(
-                "SELECT * FROM calls WHERE agent_slug = ? "
-                "ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
-                (agent_slug, limit, offset),
-            )
-        else:
-            rows = self._db.execute(
-                "SELECT * FROM calls ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
-                (limit, offset),
-            )
+        with self._lock:
+            if agent_slug:
+                rows = self._db.execute(
+                    "SELECT * FROM calls WHERE agent_slug = ? "
+                    "ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
+                    (agent_slug, limit, offset),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT * FROM calls ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
+                    (limit, offset),
+                ).fetchall()
         return [self._row_to_record(row) for row in rows]
 
     def summary(self) -> dict[str, int]:
-        rows = self._db.execute(
-            "SELECT outcome, COUNT(*) AS total FROM calls GROUP BY outcome ORDER BY outcome"
-        )
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT outcome, COUNT(*) AS total FROM calls GROUP BY outcome ORDER BY outcome"
+            ).fetchall()
         return {row["outcome"]: row["total"] for row in rows}
 
 

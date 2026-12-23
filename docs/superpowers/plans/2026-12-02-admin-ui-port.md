@@ -107,3 +107,21 @@ synthetic values, `git diff --check`, independent review before merge.
   production bundle has no inline scripts) and local rejection of oversized
   config-apply payloads; verified with headless Chromium (zero CSP
   violations) and a live cookie sign-in round trip; 48 backend tests.
+- **Task 5 (2026-12-23):** call history delivered engine-first and UI-second —
+  `conviflow/admin.py` gains authenticated `GET /admin/calls` (bounded
+  `limit`/`offset`, `agent` filter, newest first), `GET /admin/calls/summary`,
+  and `GET /admin/calls/{uuid}` from the engine's `CallStore`, returning only
+  lifecycle fields (stored metadata excluded) and failing closed with `503`
+  when `operator.calls_db` is unset; `CallStore` serializes concurrent access
+  with a lock and SQLite busy timeout. `convi_ui` allowlists those read-only
+  paths behind its session and proxies them; the React console adds a Call
+  History page with summary cards, agent filter, pagination, and the nav entry.
+  Relationship decision: `admin_ui` (`convi_ui`) is the supported operator
+  console and reads call history from the engine admin API. The separate
+  `conviflow.operator` loopback JSON/HTML service on port 8088 (systemd
+  `convi-flow-operator.service`) remains a dependency-free local data/API
+  surface for agents, providers, and call CRUD; it is not proxied by the
+  console and is not required for Call History. Retire or fold its
+  agent/provider endpoints into the engine admin API when matching UI pages
+  ship. Focused tests: 161 `tests/conviflow`, 50 `tests/admin_ui`, 8 frontend
+  cases plus production build.

@@ -14,6 +14,7 @@ Responsibilities:
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -33,9 +34,22 @@ LOGGER = logging.getLogger("convi_ui")
 MAX_REQUEST_BODY_BYTES = MAX_CONFIG_BYTES
 
 PROXY_GET_PATHS = frozenset(
-    {"/admin/health", "/admin/status", "/admin/logs", "/admin/config"}
+    {"/admin/health", "/admin/status", "/admin/logs", "/admin/config", "/admin/calls"}
 )
 PROXY_POST_PATHS = frozenset({"/admin/config/validate", "/admin/restart"})
+CALL_HISTORY_PATH_RE = re.compile(
+    r"^/admin/calls/(?:summary|"
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
+
+
+def _proxy_allowed(method: str, target: str) -> bool:
+    """Allowlist exact admin routes plus read-only call-history lookups."""
+    if method == "GET":
+        return target in PROXY_GET_PATHS or bool(CALL_HISTORY_PATH_RE.fullmatch(target))
+    if method == "POST":
+        return target in PROXY_POST_PATHS
+    return False
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -306,9 +320,7 @@ def create_app(
         _require_user(request)
         target = f"/admin/{path}"
         method = request.method
-        if method == "GET" and target not in PROXY_GET_PATHS:
-            raise HTTPException(status_code=404, detail="Not found")
-        if method == "POST" and target not in PROXY_POST_PATHS:
+        if not _proxy_allowed(method, target):
             raise HTTPException(status_code=404, detail="Not found")
 
         body = await request.body()

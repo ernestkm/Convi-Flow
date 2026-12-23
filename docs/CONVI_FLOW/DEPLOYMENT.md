@@ -401,13 +401,22 @@ Convi-Flow operator console. It is fail-closed and disabled by default:
 | `/admin/config` | GET | Redacted configuration and whether the config path is writable. |
 | `/admin/config/validate` | POST | Validate YAML text with the production loader without applying it. Body: `{"yaml": "..."}`. |
 | `/admin/restart` | POST | Graceful stop, then a controlled process exit. The Compose `restart: unless-stopped` policy relaunches the container with the new configuration. |
+| `/admin/calls?limit=N&offset=M&agent=SLUG` | GET | Newest-first call history from `operator.calls_db` (default limit 50, maximum 500, non-negative offset, optional agent filter bounded to 128 characters). Returns lifecycle fields only — stored metadata is never included. `503` when call persistence is not configured. |
+| `/admin/calls/summary` | GET | Total calls and outcome counts. `503` when call persistence is not configured. |
+| `/admin/calls/{uuid}` | GET | One call by canonical lowercase UUID (`400` for invalid UUIDs, `404` when absent). `503` when call persistence is not configured. |
 
 Restart behavior and boundaries:
 
 - The runtime configuration file is mounted read-only by design, so the admin
   API **validates** configuration but does not write it. Writing the local
-  configuration file is an operator action (or, later, the Admin UI backend
-  with its own reviewed write path), followed by `POST /admin/restart`.
+  configuration file is owned by the Admin UI backend's reviewed write path
+  (validate through the engine, bounded atomic replace, then restart), or by a
+  deliberate operator action followed by `POST /admin/restart`.
+- Call history endpoints read the `CallStore` at `operator.calls_db`; when that
+  setting is absent they return `503` rather than inventing an empty history.
+  `CallStore` uses SQLite WAL so the engine, the local operator service, and
+  the admin read path can share the database safely; access within the engine
+  process is additionally serialized with a lock.
 - `POST /admin/restart` drops active calls as part of a graceful stop. Use it
   only with zero active calls or with explicit operator intent; the status
   endpoint's call list is the check.
@@ -452,9 +461,33 @@ docker compose --profile admin-ui up -d convi-ui
 - The console is not exposed by the public media vhost; only `/audio` is
   published there. Local access is through `http://127.0.0.1:3003` or an SSH
   tunnel.
+- Pages: Dashboard, Call History (summary cards, agent filter, bounded
+  pagination over `/admin/calls`), Configuration, and Logs. The Call History
+  page reads the engine admin API directly; it does not depend on the separate
+  operator service below.
 - The security posture of the console — auth, session, proxy allowlist,
   config-write path, container hardening, and the staging checklist — is
   reviewed in the [Admin UI security review](ADMIN_UI_SECURITY.md).
+
+### 7b. Separate operator data service
+
+`conviflow/operator` also exposes a dependency-free, loopback-only JSON and
+minimal HTML service (`python -m conviflow.operator`, default `127.0.0.1:8088`;
+the systemd unit `convi-flow-operator.service`). It serves `/api/agents`,
+`/api/providers`, and `/api/calls` against SQLite files under
+`/var/lib/convi-flow`.
+
+- `admin_ui` (`convi_ui`) is the supported operator console. It is not a client
+  of this service: agent/provider pages arrive only when matching engine
+  capabilities exist, and call history is read from the engine's authenticated
+  `/admin/calls` endpoints.
+- The port 8088 service shares the calls database with the engine when
+  `operator.calls_db` points at `/var/lib/convi-flow/calls.db`. Do not expose
+  it beyond loopback; when non-loopback binding is requested it requires
+  `CONVIFLOW_ADMIN_USER`/`CONVIFLOW_ADMIN_PASSWORD` and fails closed otherwise.
+- Treat it as a local compatibility/data surface rather than a second
+  console; retire it or fold its agent/provider operations into the engine
+  admin API when those UI pages ship.
 
 ## Evidence boundary
 

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from convi_ui.auth import LoginThrottle
 from convi_ui.config_store import MAX_CONFIG_BYTES, ConfigStore
 from convi_ui.engine import EngineUnavailable
-from convi_ui.main import _resolve_static, create_app
+from convi_ui.main import MAX_REQUEST_BODY_BYTES, _resolve_static, create_app
 from convi_ui.settings import UiSettings
 
 USERNAME = "operator"
@@ -154,6 +154,8 @@ def test_admin_routes_require_authentication(tmp_path: Path) -> None:
     client, engine, _ = build_client(tmp_path)
     with client:
         assert client.get("/admin/status").status_code == 401
+        assert client.get("/admin/calls").status_code == 401
+        assert client.get("/admin/calls/summary").status_code == 401
         assert client.get("/admin/config/file").status_code == 401
         assert client.post("/admin/restart").status_code == 401
         assert engine.calls == []
@@ -183,6 +185,64 @@ def test_proxy_allows_only_allowlisted_routes(tmp_path: Path) -> None:
         assert client.get("/admin/secrets").status_code == 404
         assert client.post("/admin/config").status_code == 404
         assert client.put("/admin/restart").status_code == 405
+
+
+def test_proxy_allows_call_history_routes(tmp_path: Path) -> None:
+    call_uuid = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
+    engine = FakeEngine(
+        responses={
+            ("GET", "/admin/calls"): httpx.Response(
+                200, json={"calls": [], "count": 0, "limit": 25, "offset": 0}
+            ),
+            ("GET", "/admin/calls/summary"): httpx.Response(
+                200, json={"total": 0, "outcomes": {}}
+            ),
+            ("GET", f"/admin/calls/{call_uuid}"): httpx.Response(
+                200, json={"call_uuid": call_uuid, "outcome": "active"}
+            ),
+        }
+    )
+    client, _, _ = build_client(tmp_path, engine=engine)
+    with client:
+        login(client)
+        listed = client.get(
+            "/admin/calls",
+            params={"limit": "25", "offset": "0", "agent": "reception"},
+        )
+        assert listed.status_code == 200
+        assert listed.json()["count"] == 0
+        assert engine.calls[-1]["path"] == "/admin/calls"
+        assert engine.calls[-1]["params"] == [
+            ("limit", "25"),
+            ("offset", "0"),
+            ("agent", "reception"),
+        ]
+        summary = client.get("/admin/calls/summary")
+        assert summary.status_code == 200
+        assert summary.json() == {"total": 0, "outcomes": {}}
+        detail = client.get(f"/admin/calls/{call_uuid}")
+        assert detail.status_code == 200
+        assert detail.json()["call_uuid"] == call_uuid
+
+
+def test_proxy_rejects_non_allowlisted_call_paths_and_oversized_bodies(tmp_path: Path) -> None:
+    call_uuid = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
+    client, engine, _ = build_client(tmp_path)
+    with client:
+        login(client)
+        for path in (
+            f"/admin/calls/{call_uuid}/finish",
+            "/admin/calls/not-a-uuid",
+            "/admin/calls/extra/path",
+        ):
+            assert client.get(path).status_code == 404, path
+        assert client.post("/admin/calls").status_code == 404
+        assert client.post(f"/admin/calls/{call_uuid}").status_code == 404
+        oversized = client.post(
+            "/admin/restart", content=b"x" * (MAX_REQUEST_BODY_BYTES + 1)
+        )
+        assert oversized.status_code == 413
+        assert engine.calls == []
 
 
 def test_proxy_reports_unreachable_engine(tmp_path: Path) -> None:

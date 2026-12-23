@@ -29,13 +29,16 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from .config import Settings
-from .errors import ConviFlowError
+from .errors import ConfigError, ConviFlowError
+from .operator.calls import MAX_PAGE_SIZE, CallRecord, CallStore
 
 LOGGER = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 256 * 1024
 MAX_LOG_LINES = 1000
 DEFAULT_LOG_LINES = 200
+DEFAULT_CALL_LIMIT = 50
+MAX_AGENT_SLUG_LENGTH = 128
 PROVIDER_CHECK_TIMEOUT_SEC = 2.0
 
 _SECRET_ASSIGNMENT_RE = re.compile(
@@ -147,6 +150,7 @@ class AdminContext:
     started_at: float = field(default_factory=time.time)
     log_buffer: RingBufferLogHandler | None = None
     call_registry: CallRegistry | None = None
+    call_store: CallStore | None = None
     provider_checks: dict[str, Callable[[], dict[str, Any]]] = field(default_factory=dict)
     restart_callback: Callable[[], None] | None = None
     auth_user: str = ""
@@ -237,6 +241,20 @@ def _service_version() -> str:
     return __version__
 
 
+def _call_payload(record: CallRecord) -> dict[str, Any]:
+    """Expose lifecycle fields for the operator view without stored metadata."""
+    return {
+        "call_uuid": record.call_uuid,
+        "agent_slug": record.agent_slug,
+        "direction": record.direction,
+        "started_at": record.started_at,
+        "ended_at": record.ended_at,
+        "duration_sec": record.duration_sec,
+        "outcome": record.outcome,
+        "hangup_cause": record.hangup_cause,
+    }
+
+
 def validate_yaml_text(context: AdminContext, yaml_text: str) -> dict[str, Any]:
     """Validate configuration text with the production loader, applying nothing."""
     from .config import load_settings
@@ -309,6 +327,16 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, build_status(context))
             elif path == "/admin/logs" and method == "GET":
                 self._handle_logs(query)
+            elif path == "/admin/calls" and method == "GET":
+                self._handle_calls(query)
+            elif path == "/admin/calls/summary" and method == "GET":
+                self._handle_calls_summary()
+            elif path.startswith("/admin/calls/") and method == "GET":
+                suffix = path[len("/admin/calls/") :]
+                if not suffix or "/" in suffix:
+                    self._send_json(404, {"error": "Not found"})
+                else:
+                    self._handle_call_detail(suffix)
             elif path == "/admin/config" and method == "GET":
                 self._send_json(
                     200,
@@ -347,6 +375,81 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             return
         lines = context.log_buffer.snapshot(requested) if context.log_buffer else []
         self._send_json(200, {"lines": lines, "count": len(lines)})
+
+    def _handle_calls(self, query: dict[str, list[str]]) -> None:
+        store = self.server.context.call_store
+        if store is None:
+            self._send_json(503, {"error": "Call history is not configured"})
+            return
+        limit, error = self._query_int(
+            query, "limit", default=DEFAULT_CALL_LIMIT, minimum=1, maximum=MAX_PAGE_SIZE
+        )
+        if error:
+            self._send_json(400, {"error": error})
+            return
+        offset, error = self._query_int(query, "offset", default=0, minimum=0, maximum=None)
+        if error:
+            self._send_json(400, {"error": error})
+            return
+        agent = ((query.get("agent") or [""])[0]).strip()
+        if len(agent) > MAX_AGENT_SLUG_LENGTH:
+            self._send_json(400, {"error": f"agent must be at most {MAX_AGENT_SLUG_LENGTH} characters"})
+            return
+        records = store.list(limit=limit, offset=offset, agent_slug=agent or None)
+        self._send_json(
+            200,
+            {
+                "calls": [_call_payload(record) for record in records],
+                "count": len(records),
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+
+    def _handle_calls_summary(self) -> None:
+        store = self.server.context.call_store
+        if store is None:
+            self._send_json(503, {"error": "Call history is not configured"})
+            return
+        outcomes = store.summary()
+        self._send_json(200, {"total": sum(outcomes.values()), "outcomes": outcomes})
+
+    def _handle_call_detail(self, call_uuid: str) -> None:
+        store = self.server.context.call_store
+        if store is None:
+            self._send_json(503, {"error": "Call history is not configured"})
+            return
+        try:
+            record = store.get(call_uuid)
+        except ConfigError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        if record is None:
+            self._send_json(404, {"error": "Call not found"})
+            return
+        self._send_json(200, _call_payload(record))
+
+    @staticmethod
+    def _query_int(
+        query: dict[str, list[str]],
+        name: str,
+        *,
+        default: int,
+        minimum: int,
+        maximum: int | None,
+    ) -> tuple[int, str | None]:
+        raw = (query.get(name) or [""])[0]
+        if raw == "":
+            return default, None
+        try:
+            value = int(raw)
+        except ValueError:
+            return 0, f"{name} must be an integer"
+        if value < minimum or (maximum is not None and value > maximum):
+            if maximum is None:
+                return 0, f"{name} must be at least {minimum}"
+            return 0, f"{name} must be between {minimum} and {maximum}"
+        return value, None
 
     def _handle_validate(self, context: AdminContext) -> None:
         payload = self._read_json_body()
@@ -459,6 +562,7 @@ def build_admin_context(
     call_registry: CallRegistry,
     restart_callback: Callable[[], None] | None,
     resolve_env: Callable[[str], str | None] | None = None,
+    call_store: CallStore | None = None,
 ) -> AdminContext:
     """Build the admin context, resolving credentials fail-closed."""
     from .config import require_env
@@ -481,6 +585,7 @@ def build_admin_context(
         config_path=config_path,
         log_buffer=log_buffer,
         call_registry=call_registry,
+        call_store=call_store,
         provider_checks=default_provider_checks(settings) if settings.service.admin_enabled else {},
         restart_callback=restart_callback,
         auth_user=user,

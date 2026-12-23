@@ -24,6 +24,11 @@ from conviflow.admin import (
 )
 from conviflow.config import FreeSWITCHConfig, ServiceConfig, Settings
 from conviflow.errors import ConviFlowError
+from conviflow.operator.calls import CallStore
+
+CALL_A = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
+CALL_B = "0f4b8c1e-2d3a-4b5c-8d9e-0a1b2c3d4e5f"
+CALL_C = "2b0d1f7e-3c4a-4d5b-8e9f-0a1b2c3d4e5f"
 
 
 def basic_header(user: str, password: str) -> str:
@@ -315,6 +320,134 @@ class AdminServerTests(unittest.TestCase):
     def test_wrong_method_returns_404_for_get_on_post_endpoint(self) -> None:
         status, _payload = self.request("GET", "/admin/restart")
         self.assertEqual(status, 404)
+
+
+class AdminCallsEndpointTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = tempfile.TemporaryDirectory()
+        self.store = CallStore(Path(self._directory.name) / "calls.db")
+        self.store.start(
+            CALL_A,
+            agent_slug="reception",
+            started_at="2026-12-01T10:00:00+00:00",
+        )
+        self.store.start(
+            CALL_B,
+            agent_slug="reception",
+            started_at="2026-12-01T10:05:00+00:00",
+        )
+        self.store.finish(CALL_A, outcome="completed", hangup_cause="NORMAL_CLEARING")
+        self.store.start(
+            CALL_C,
+            agent_slug="sales",
+            direction="outbound",
+            started_at="2026-12-01T10:10:00+00:00",
+            metadata={"caller": "hidden"},
+        )
+        self.context = build_context(call_store=self.store)
+        self.server = AdminServer("127.0.0.1", 0, self.context)
+        self.server.bind()
+        self.server.start()
+        self.port = self.server.port
+
+    def tearDown(self) -> None:
+        self.server.close()
+        self.store.close()
+        self._directory.cleanup()
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        auth: str | None = "admin",
+    ) -> tuple[int, dict[str, object]]:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5.0)
+        headers = {}
+        if auth == "admin":
+            headers["Authorization"] = basic_header("admin-user", "admin-pass")
+        elif auth is not None:
+            headers["Authorization"] = auth
+        connection.request(method, path, headers=headers)
+        response = connection.getresponse()
+        payload = json.loads(response.read().decode("utf-8"))
+        connection.close()
+        return response.status, payload
+
+    def test_call_endpoints_require_valid_credentials(self) -> None:
+        for path in ("/admin/calls", "/admin/calls/summary", f"/admin/calls/{CALL_A}"):
+            status, _payload = self.request("GET", path, auth=None)
+            self.assertEqual(status, 401, path)
+
+    def test_list_returns_recent_calls_without_metadata(self) -> None:
+        status, payload = self.request("GET", "/admin/calls")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 3)
+        self.assertEqual(payload["limit"], 50)
+        self.assertEqual(payload["offset"], 0)
+        uuids = [call["call_uuid"] for call in payload["calls"]]
+        self.assertEqual(uuids, [CALL_C, CALL_B, CALL_A])
+        self.assertEqual(payload["calls"][2]["outcome"], "completed")
+        self.assertEqual(payload["calls"][2]["hangup_cause"], "NORMAL_CLEARING")
+        self.assertNotIn("metadata", payload["calls"][0])
+        self.assertNotIn("hidden", json.dumps(payload))
+
+    def test_list_bounds_and_filters(self) -> None:
+        status, payload = self.request("GET", "/admin/calls?limit=1&offset=1")
+        self.assertEqual(status, 200)
+        self.assertEqual([call["call_uuid"] for call in payload["calls"]], [CALL_B])
+        status, payload = self.request("GET", "/admin/calls?agent=reception")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 2)
+        self.assertTrue(all(call["agent_slug"] == "reception" for call in payload["calls"]))
+
+    def test_list_rejects_invalid_pagination_and_agent(self) -> None:
+        for query in (
+            "limit=abc",
+            "limit=0",
+            "limit=501",
+            "offset=-1",
+            "offset=nope",
+            "agent=" + "a" * 129,
+        ):
+            status, payload = self.request("GET", f"/admin/calls?{query}")
+            self.assertEqual(status, 400, query)
+            self.assertIn("error", payload)
+
+    def test_summary_aggregates_outcomes(self) -> None:
+        status, payload = self.request("GET", "/admin/calls/summary")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["total"], 3)
+        self.assertEqual(payload["outcomes"], {"active": 2, "completed": 1})
+
+    def test_detail_returns_one_call_and_handles_lookup_errors(self) -> None:
+        status, payload = self.request("GET", f"/admin/calls/{CALL_B}")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["call_uuid"], CALL_B)
+        self.assertEqual(payload["outcome"], "active")
+        self.assertNotIn("metadata", payload)
+        status, _payload = self.request("GET", "/admin/calls/not-a-uuid")
+        self.assertEqual(status, 400)
+        status, payload = self.request(
+            "GET", "/admin/calls/11111111-1111-4111-8111-111111111111"
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["error"], "Call not found")
+
+    def test_unknown_call_subpaths_return_404(self) -> None:
+        for path in ("/admin/calls/", f"/admin/calls/{CALL_A}/extra"):
+            status, payload = self.request("GET", path)
+            self.assertEqual(status, 404, path)
+            self.assertEqual(payload["error"], "Not found")
+        status, _payload = self.request("POST", "/admin/calls")
+        self.assertEqual(status, 404)
+
+    def test_unconfigured_call_store_fails_closed_with_503(self) -> None:
+        self.context.call_store = None
+        for path in ("/admin/calls", "/admin/calls/summary", f"/admin/calls/{CALL_A}"):
+            status, payload = self.request("GET", path)
+            self.assertEqual(status, 503, path)
+            self.assertIn("not configured", payload["error"])
 
 
 class ConfigAdminValidationTests(unittest.TestCase):

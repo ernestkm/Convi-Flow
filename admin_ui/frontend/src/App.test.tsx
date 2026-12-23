@@ -143,4 +143,120 @@ describe('App routing', () => {
         expect(await screen.findByText(/service started/)).toBeInTheDocument();
         expect(screen.getByText('2 lines')).toBeInTheDocument();
     });
+
+    it('renders call history with summary and lifecycle fields', async () => {
+        const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+            const url = String(input);
+            if (url === '/auth/session') {
+                return jsonResponse({ authenticated: true, user: 'admin' });
+            }
+            if (url === '/admin/calls/summary') {
+                return jsonResponse({ total: 2, outcomes: { active: 1, completed: 1 } });
+            }
+            if (url.startsWith('/admin/calls?')) {
+                return jsonResponse({
+                    calls: [
+                        {
+                            call_uuid: '6d5649b7-badf-47da-befd-5c56e1d06fb7',
+                            agent_slug: 'reception',
+                            direction: 'inbound',
+                            started_at: '2026-12-01T10:00:00+00:00',
+                            ended_at: '2026-12-01T10:01:30+00:00',
+                            duration_sec: 90,
+                            outcome: 'completed',
+                            hangup_cause: 'NORMAL_CLEARING',
+                        },
+                        {
+                            call_uuid: '0f4b8c1e-2d3a-4b5c-8d9e-0a1b2c3d4e5f',
+                            agent_slug: 'sales',
+                            direction: 'outbound',
+                            started_at: '2026-12-01T10:05:00+00:00',
+                            ended_at: null,
+                            duration_sec: 0,
+                            outcome: 'active',
+                            hangup_cause: null,
+                        },
+                    ],
+                    count: 2,
+                    limit: 25,
+                    offset: 0,
+                });
+            }
+            return jsonResponse({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/calls');
+        expect(await screen.findByRole('heading', { name: 'Call History' })).toBeInTheDocument();
+        expect(await screen.findByText('6d5649b7-badf-47da-befd-5c56e1d06fb7')).toBeInTheDocument();
+        expect(screen.getByText('reception')).toBeInTheDocument();
+        expect(screen.getByText('sales')).toBeInTheDocument();
+        expect(screen.getAllByText('completed')).toHaveLength(2);
+        expect(screen.getByText('1m 30s')).toBeInTheDocument();
+        expect(screen.getByText('2 total calls')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/admin/calls?limit=25&offset=0',
+            expect.objectContaining({ credentials: 'same-origin' })
+        );
+        expect(screen.getByRole('link', { name: 'Call History' })).toHaveAttribute('href', '/calls');
+    });
+
+    it('filters and pages through call history', async () => {
+        const fullPage = Array.from({ length: 25 }, (_, index) => ({
+            call_uuid: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+            agent_slug: 'reception',
+            direction: 'inbound',
+            started_at: '2026-12-01T10:00:00+00:00',
+            ended_at: null,
+            duration_sec: 0,
+            outcome: 'active',
+            hangup_cause: null,
+        }));
+        const fetchMock = vi.fn().mockImplementation(async (input: string) => {
+            const url = String(input);
+            if (url === '/auth/session') {
+                return jsonResponse({ authenticated: true, user: 'admin' });
+            }
+            if (url === '/admin/calls/summary') {
+                return jsonResponse({ total: 26, outcomes: { active: 25, completed: 1 } });
+            }
+            if (url === '/admin/calls?limit=25&offset=25') {
+                return jsonResponse({
+                    calls: [
+                        {
+                            call_uuid: '11111111-1111-4111-8111-111111111111',
+                            agent_slug: 'sales',
+                            direction: 'outbound',
+                            started_at: '2026-12-01T09:00:00+00:00',
+                            ended_at: '2026-12-01T09:00:05+00:00',
+                            duration_sec: 5,
+                            outcome: 'completed',
+                            hangup_cause: null,
+                        },
+                    ],
+                    count: 1,
+                    limit: 25,
+                    offset: 25,
+                });
+            }
+            if (url === '/admin/calls?limit=25&offset=0&agent=sales') {
+                return jsonResponse({ calls: [], count: 0, limit: 25, offset: 0 });
+            }
+            if (url.startsWith('/admin/calls?')) {
+                return jsonResponse({ calls: fullPage, count: 25, limit: 25, offset: 0 });
+            }
+            return jsonResponse({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        renderAt('/calls');
+        expect(await screen.findByRole('heading', { name: 'Call History' })).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole('button', { name: 'Next' }));
+        expect(await screen.findByText('11111111-1111-4111-8111-111111111111')).toBeInTheDocument();
+        await userEvent.type(screen.getByLabelText('Filter by agent'), 'sales');
+        await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+        expect(await screen.findByText('No calls match this filter.')).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/admin/calls?limit=25&offset=0&agent=sales',
+            expect.objectContaining({ credentials: 'same-origin' })
+        );
+    });
 });

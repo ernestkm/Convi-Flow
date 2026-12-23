@@ -58,6 +58,29 @@ export interface RestartResponse {
     status: string;
 }
 
+export interface CallRecord {
+    call_uuid: string;
+    agent_slug: string;
+    direction: string;
+    started_at: string;
+    ended_at: string | null;
+    duration_sec: number;
+    outcome: string;
+    hangup_cause: string | null;
+}
+
+export interface CallListResponse {
+    calls: CallRecord[];
+    count: number;
+    limit: number;
+    offset: number;
+}
+
+export interface CallSummaryResponse {
+    total: number;
+    outcomes: Record<string, number>;
+}
+
 export interface SessionResponse {
     authenticated: boolean;
     user?: string;
@@ -103,6 +126,15 @@ export const api = {
     health: () => request<HealthStatus>('/admin/health'),
     status: () => request<ServiceStatus>('/admin/status'),
     logs: (lines = 200) => request<LogResponse>(`/admin/logs?lines=${lines}`),
+    calls: (options: { limit?: number; offset?: number; agent?: string } = {}) => {
+        const params = new URLSearchParams();
+        params.set('limit', String(options.limit ?? 25));
+        params.set('offset', String(options.offset ?? 0));
+        const agent = options.agent?.trim();
+        if (agent) params.set('agent', agent);
+        return request<CallListResponse>(`/admin/calls?${params.toString()}`);
+    },
+    callSummary: () => request<CallSummaryResponse>('/admin/calls/summary'),
     config: () => request<ConfigResponse>('/admin/config'),
     configFile: () => request<ConfigFileResponse>('/admin/config/file'),
     validateConfig: (yaml: string) =>

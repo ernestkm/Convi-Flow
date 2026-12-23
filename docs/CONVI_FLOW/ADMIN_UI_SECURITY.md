@@ -2,7 +2,7 @@
 
 **Developed By Ernest Manamela**
 
-Review of the operator console delivered by the Admin UI port (Tasks 1–3):
+Review of the operator console delivered by the Admin UI port (Tasks 1–5):
 the `convi_ui` backend in `admin_ui/backend/`, the built frontend it serves,
 `admin_ui/Dockerfile`, and the `convi-ui` Compose service. Status: reviewed
 with the hardening fixes below applied; remaining items are accepted
@@ -41,7 +41,8 @@ their own evidence.
 | Sign-in | `hmac.compare_digest` on username and password independently; no short-circuit | `convi_ui/auth.py`, `test_app.py` |
 | Session | Signed, timed cookie (`itsdangerous`), `HttpOnly`, `SameSite=Lax`, `Secure` configurable; ephemeral secret unless `CONVIFLOW_UI_SESSION_SECRET` is provisioned | `test_auth.py` |
 | Brute force | Bounded throttle: 5 failures → 15 min lockout, per client address, 1024-key cap | `test_app.py` |
-| Proxy | Exact-match allowlist (4 GET, 2 POST paths); unknown paths 404; 256 KiB body cap | `test_app.py` |
+| Proxy | Exact allowlist for fixed GET/POST routes plus a read-only GET pattern limited to `/admin/calls/summary` and canonical UUID `/admin/calls/{uuid}`; unknown paths 404; 256 KiB body cap | `test_app.py` |
+| Call history | Authenticated engine read endpoints, `limit` 1–500, non-negative `offset`, agent filter capped at 128 chars, newest first, stored metadata excluded; `503` when call persistence is unconfigured; `CallStore` serializes shared SQLite access with a lock and 5 s busy timeout | `test_admin.py`, `test_operator_calls.py`, `test_app.py` |
 | Config write | Engine validation first, then bounded atomic replace (temp file + `os.replace` + directory fsync, mode preserved, UTF-8), then explicit restart | `test_config_store.py`, `test_app.py` |
 | Static files | Path resolution confined to the distribution root (symlink and `..` safe) | `test_resolve_static_blocks_traversal` |
 | Headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on API paths, plus Content-Security-Policy (below) | `test_app.py`, live curl |
@@ -96,6 +97,17 @@ Both controls have focused tests (`test_content_security_policy_header`,
   loopback/VPN. Public exposure remains a separately approved change with its
   own DNS/certificate/proxy review, as recorded in the deployment runbook.
 
+## Scope boundary with the standalone operator service
+
+The supported console is `admin_ui`/`convi_ui`. It reads call history through
+the engine's authenticated `/admin/calls` endpoints and never calls the
+separate `conviflow.operator` JSON/HTML service on port 8088. That service
+remains a loopback-only local data surface (agents, providers, call CRUD) and
+is outside this proxy's allowlist; its simpler tokenless loopback posture is
+not inherited by the console. If an operator exposes 8088 beyond loopback, its
+own fail-closed credential gate applies — do not treat it as a second console
+or publish it.
+
 ## Deployment staging checklist (target host)
 
 Run in order; each step is reversible by stopping the profile-scoped service.
@@ -115,9 +127,14 @@ Nothing below has been executed on a target host as part of this review.
 
 ## Local verification evidence (this review, not target-host evidence)
 
-- Backend suite: 48 passed (`tests/admin_ui`), including the two new controls.
-- Frontend: typecheck, build, and 6 Vitest cases pass; `dist/index.html`
+- Backend suite: 50 passed (`tests/admin_ui`), including the two review
+  controls and the call-history proxy/session checks.
+- Frontend: typecheck, production build, and 8 Vitest cases pass, including
+  call-history rendering, filtering, and pagination; `dist/index.html`
   contains no inline scripts after the theme-script move.
+- Service/admin suite: 161 passed with 29 subtests (`tests/conviflow`),
+  including call-history authentication, bounds, unconfigured-store `503`,
+  UUID validation, and concurrent `CallStore` access.
 - Served stack on `127.0.0.1:3999` with synthetic credentials: headless
   Chromium rendered the sign-in page with zero Content-Security-Policy
   violations; `POST /auth/login` returned 200 and the issued cookie

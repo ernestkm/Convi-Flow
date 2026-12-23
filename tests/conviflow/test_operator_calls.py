@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from conviflow.errors import ConfigError
@@ -91,6 +93,20 @@ class CallStoreTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(recorder.started, uuids))
         self.assertEqual(len(store.list(limit=100)), 16)
+
+    def test_store_is_safe_for_concurrent_reads_and_writes(self) -> None:
+        store = make_store()
+        uuids = [str(uuid.UUID(int=index + 1)) for index in range(32)]
+
+        def exercise(call_uuid: str) -> None:
+            store.start(call_uuid, agent_slug="reception")
+            store.list(limit=5)
+            store.summary()
+            store.finish(call_uuid, outcome="completed")
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(exercise, uuids))
+        self.assertEqual(store.summary(), {"completed": 32})
 
     def test_persistence_across_reopen(self) -> None:
         store = make_store()

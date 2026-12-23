@@ -117,6 +117,7 @@ class ConviFlowService:
             self.config_path,
             log_buffer=self.log_buffer,
             call_registry=self.call_registry,
+            call_store=self.call_store,
             restart_callback=self._request_restart,
         )
         admin = AdminServer(self.settings.service.host, self.settings.service.port, context)
