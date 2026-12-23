@@ -28,6 +28,13 @@ Keep `energy_threshold` at its current tuned value. Apply the change through the
 reviewed Admin UI configuration path (validate, atomic write, controlled
 restart) or a deliberate local edit followed by an approved restart.
 
+## Target status
+
+On 2026-12-23 the values above were applied to the target configuration
+(`/etc/convi-flow/convi-flow.yaml`, backup
+`convi-flow.yaml.bak-bargein`) and `convi-flow.service` was restarted cleanly
+with zero active calls. The real-call cases below are still outstanding.
+
 ## Prerequisites
 
 - One test extension and one test caller, with no production traffic.

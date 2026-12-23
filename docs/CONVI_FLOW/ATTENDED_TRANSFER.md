@@ -31,6 +31,17 @@ Leave the transfer to FusionPBX/FreeSWITCH:
 This needs only the feature code, dialplan, and context from you. It works
 today with the existing `transfer` tool. FusionPBX can do this; ISPConfig cannot.
 
+For the supplied `*4` feature code, an Agent policy would be:
+
+```json
+{"transfer": {"mode": "selected", "destinations": ["*4"]}}
+```
+
+and the model would call `transfer` with `destination: "*4"`, `dialplan: "XML"`,
+and the domain as `context` (for example
+`hpbx01.hostedservices.cloud`). Confirm the feature code and context in
+FusionPBX before enabling it.
+
 ### Option 2 - Semi-attended (available now)
 
 Check that the destination is registered, then blind transfer:

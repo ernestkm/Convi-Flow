@@ -36,6 +36,18 @@ and delete it. This needs a test call window and an approved caller/extension.
 - Whether a test call may be originated, and from which extension or trunk.
 - A time window when a test call is acceptable.
 
+## Qualification evidence (2026-12-23)
+
+- `vm_inject 1001@hpbx01.hostedservices.cloud <sound>` returned `+OK`;
+  `vm_boxcount` went from `0` to `1`; `vm_list` showed the message; deleting it
+  by UUID returned the count to `0` with no files left in the mailbox directory.
+- A synthetic `null/null` channel was given the tool's channel variables and
+  transferred with `uuid_transfer <uuid> voicemail inline`. FreeSWITCH logged
+  `Transfer null/null to inline[voicemail@default]`, `EXECUTE voicemail()`, and
+  played the unavailable greeting. The channel was killed during the greeting,
+  so this path did not deposit a message.
+- A full deposit from a real caller is still outstanding.
+
 ## Test procedure once provisioned
 
 1. Enable `voicemail` in the test Agent's tools policy with that mailbox.
