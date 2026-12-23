@@ -171,6 +171,7 @@ class ConviFlowServiceTests(unittest.TestCase):
             name="Default",
             prompt="Agent prompt.",
             greeting="Agent greeting.",
+            voice="nova",
             tools_policy={"extension_status": {}},
         )
         settings = Settings(
@@ -196,8 +197,34 @@ class ConviFlowServiceTests(unittest.TestCase):
 
         self.assertEqual(captured["system_prompt"], "Agent prompt.")
         self.assertEqual(captured["greeting"], "Agent greeting.")
+        self.assertEqual(captured["voice"], "nova")
         self.assertIsNotNone(captured["tools"])
         self.assertIsNotNone(captured["telephony"])
+
+    def test_disabled_default_agent_is_not_used(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        store.create(
+            slug="default",
+            name="Default",
+            prompt="p",
+            greeting="g",
+            enabled=False,
+            tools_policy={"transfer": {"mode": "any"}},
+        )
+        settings = Settings(
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+            operator=OperatorConfig(
+                agents_db=str(store.path), default_agent_slug="default"
+            ),
+        )
+        service = ConviFlowService(settings)
+        try:
+            self.assertIsNone(service._default_agent())
+            self.assertIsNone(service._call_tools())
+        finally:
+            service._close_agent_store()
+            store.close()
 
     def test_call_tools_are_disabled_without_an_agent(self) -> None:
         directory = tempfile.mkdtemp(prefix="conviflow-app-")

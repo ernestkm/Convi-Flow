@@ -147,7 +147,19 @@ class ConviFlowService:
         """Return the configured default Agent, or None when unavailable."""
         if self.agent_store is None:
             return None
-        return self.agent_store.get(self.settings.operator.default_agent_slug)
+        agent = self.agent_store.get(self.settings.operator.default_agent_slug)
+        if agent is None:
+            return None
+        if not agent.enabled:
+            LOGGER.info("Default Agent %s is disabled; using conversation defaults", agent.slug)
+            return None
+        if agent.provider != "voicestudio":
+            LOGGER.warning(
+                "Agent %s requests unsupported provider %s; using VoiceStudio",
+                agent.slug,
+                agent.provider,
+            )
+        return agent
 
     def _tools_for(self, agent: Agent | None) -> ToolRegistry | None:
         """Build an Agent's tool registry, or None when it has no valid policy."""
@@ -215,6 +227,7 @@ class ConviFlowService:
                 tool_domain=self.settings.freeswitch.domain,
                 system_prompt=agent.prompt if agent is not None else None,
                 greeting=agent.greeting if agent is not None else None,
+                voice=agent.voice if agent is not None else None,
             )
             call.serve(media)
         except Exception:

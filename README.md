@@ -103,7 +103,7 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (278 Python tests
+clients, deployment examples, and focused automated tests (280 Python tests
 and 69 subtests, plus 11 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
@@ -130,8 +130,10 @@ created or updated, so a malformed policy is rejected instead of silently
 enabling call control.
 
 When `operator.agents_db` is configured, the engine loads the default Agent,
-uses its prompt and greeting for the call, and lets the LLM request those tools
-during a call (bounded to four tool rounds).
+uses its prompt, greeting, and voice for the call, and lets the LLM request
+those tools during a call (bounded to four tool rounds). A disabled default
+Agent is ignored, and an unsupported provider falls back to VoiceStudio with a
+warning.
 Every execution is recorded in the call database (tool, status, and a bounded
 detail string) and exposed through `/admin/tool-calls` for the console.
 A successful transfer or voicemail handoff ends the Convi-Flow media session

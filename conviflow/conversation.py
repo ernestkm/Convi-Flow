@@ -533,10 +533,11 @@ def build_call_session(
     tool_domain: str = "",
     system_prompt: str | None = None,
     greeting: str | None = None,
+    voice: str | None = None,
 ) -> CallSession:
     """Create a session with real providers after validating required secrets.
 
-    ``system_prompt`` and ``greeting`` override the configured conversation
+    ``system_prompt``, ``greeting``, and ``voice`` override the configured
     defaults when an Agent supplies non-empty values. Imports are local so
     config inspection and tests can run without secrets.
     """
@@ -550,11 +551,14 @@ def build_call_session(
             system_prompt=system_prompt or conversation.system_prompt,
             greeting=greeting or conversation.greeting,
         )
+    voicestudio = settings.voicestudio
+    if voice:
+        voicestudio = replace(voicestudio, tts_voice=voice)
 
     return CallSession(
         config=conversation,
         freeswitch=settings.freeswitch,
-        speech=configured_speech(settings.voicestudio),
+        speech=configured_speech(voicestudio),
         llm=OpenAICompatibleLLM(settings.llm),
         media=media,
         call_uuid=call_uuid,

@@ -480,6 +480,20 @@ class BuildCallSessionTests(unittest.TestCase):
         self.assertEqual(session.config.greeting, "Agent greeting.")
         self.assertEqual(session.config.goodbye, defaults.goodbye)
 
+    def test_agent_voice_overrides_the_speech_config(self) -> None:
+        with patch(
+            "conviflow.providers.voicestudio.configured_speech", return_value=object()
+        ) as speech, patch(
+            "conviflow.providers.llm.OpenAICompatibleLLM", return_value=object()
+        ):
+            build_call_session(Settings(), FakeMedia(), voice="nova")
+            build_call_session(Settings(), FakeMedia(), voice="")
+        self.assertEqual(speech.call_args_list[0].args[0].tts_voice, "nova")
+        self.assertEqual(
+            speech.call_args_list[1].args[0].tts_voice,
+            Settings().voicestudio.tts_voice,
+        )
+
     def test_empty_overrides_keep_the_configured_defaults(self) -> None:
         media = FakeMedia()
         with patch(
