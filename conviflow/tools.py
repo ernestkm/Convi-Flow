@@ -53,7 +53,7 @@ class ToolDefinition:
 TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     TRANSFER_TOOL: ToolDefinition(
         name=TRANSFER_TOOL,
-        description="Transfer the active call to an allowed extension.",
+        description="Transfer the caller to a live extension (rings the phone).",
         parameters={
             "type": "object",
             "properties": {
@@ -84,7 +84,10 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
     ),
     VOICEMAIL_TOOL: ToolDefinition(
         name=VOICEMAIL_TOOL,
-        description="Transfer the call to the configured voicemail destination.",
+        description=(
+            "Send the call directly to the configured voicemail mailbox. Use this "
+            "when the caller wants to leave a message instead of ringing a phone."
+        ),
         parameters={
             "type": "object",
             "properties": {
@@ -436,9 +439,12 @@ class ToolRegistry:
         unknown = sorted(set(arguments) - {"extension", "profile"})
         if unknown:
             raise ToolError(f"Unknown extension_status argument: {unknown[0]}")
-        extension = _tool_token(
-            arguments.get("extension"), DESTINATION_PATTERN, "extension"
-        )
+        raw_extension = arguments.get("extension")
+        if isinstance(raw_extension, str):
+            # Spoken numbers often arrive as "1 001"; spaces are not meaningful
+            # in an extension, but CR/LF stay rejected by the token pattern.
+            raw_extension = re.sub(r"[ \t]+", "", raw_extension)
+        extension = _tool_token(raw_extension, DESTINATION_PATTERN, "extension")
         profile = arguments.get("profile")
         if profile is not None:
             profile = _tool_token(profile, CONTEXT_PATTERN, "profile")

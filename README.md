@@ -104,7 +104,7 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (304 Python tests
+clients, deployment examples, and focused automated tests (305 Python tests
 and 98 subtests, plus 12 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech

@@ -359,6 +359,12 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertTrue(result["registered"])
         self.assertEqual(result["contact"], "sip:1001@10.0.0.5")
 
+    def test_extension_status_ignores_spaces_in_spoken_numbers(self) -> None:
+        telephony = FakeTelephony()
+        registry = ToolRegistry({EXTENSION_STATUS_TOOL: {}})
+        registry.execute("extension_status", {"extension": "1 001"}, context(telephony))
+        self.assertEqual(telephony.status_lookups, [("1001", DOMAIN, None)])
+
     def test_extension_status_reports_unregistered(self) -> None:
         telephony = FakeTelephony(
             status=ExtensionStatus(
