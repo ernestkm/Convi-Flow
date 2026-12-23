@@ -100,6 +100,14 @@ class OperatorAppTests(unittest.TestCase):
         self.assertEqual((status, body["outcome"]), (200, "completed"))
         status, body = app.dispatch("GET", "/api/calls/summary")
         self.assertEqual((status, body["completed"]), (200, 1))
+        status, body = app.dispatch(
+            "GET", "/api/calls/summary", query={"agent": "reception"}
+        )
+        self.assertEqual((status, body["completed"]), (200, 1))
+        status, body = app.dispatch(
+            "GET", "/api/calls/summary", query={"agent": "other"}
+        )
+        self.assertEqual((status, body), (200, {}))
         status, body = app.dispatch("GET", "/api/calls", query={"limit": "1"})
         self.assertEqual(len(body["calls"]), 1)
 

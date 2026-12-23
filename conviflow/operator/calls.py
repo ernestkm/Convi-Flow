@@ -246,11 +246,18 @@ class CallStore:
                 ).fetchall()
         return [self._row_to_record(row) for row in rows]
 
-    def summary(self) -> dict[str, int]:
+    def summary(self, agent_slug: str | None = None) -> dict[str, int]:
         with self._lock:
-            rows = self._db.execute(
-                "SELECT outcome, COUNT(*) AS total FROM calls GROUP BY outcome ORDER BY outcome"
-            ).fetchall()
+            if agent_slug:
+                rows = self._db.execute(
+                    "SELECT outcome, COUNT(*) AS total FROM calls WHERE agent_slug = ? "
+                    "GROUP BY outcome ORDER BY outcome",
+                    (agent_slug,),
+                ).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT outcome, COUNT(*) AS total FROM calls GROUP BY outcome ORDER BY outcome"
+                ).fetchall()
         return {row["outcome"]: row["total"] for row in rows}
 
     @staticmethod

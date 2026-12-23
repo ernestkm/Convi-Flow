@@ -149,8 +149,10 @@ function renderCalls() {
 }
 async function load() {
   try {
+    const selectedAgent = document.getElementById('agent-filter').value;
+    const summaryPath = '/api/calls/summary' + (selectedAgent ? '?agent=' + encodeURIComponent(selectedAgent) : '');
     const [agents, providers, calls, summary, settings] = await Promise.all([
-      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=' + CALL_PAGE_SIZE + '&offset=' + callOffset), api('/api/calls/summary'), api('/api/settings'),
+      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=' + CALL_PAGE_SIZE + '&offset=' + callOffset), api(summaryPath), api('/api/settings'),
     ]);
     document.getElementById('agents').innerHTML = agents.agents.map((a) =>
       `<tr><td>${esc(a.slug)}</td><td>${esc(a.name)}</td><td>${esc(a.provider)}</td><td>${esc(a.voice)}</td><td>${a.enabled ? 'yes' : 'no'}</td>` +
@@ -165,7 +167,6 @@ async function load() {
     document.getElementById('calls-page').textContent =
       'Page ' + (callOffset / CALL_PAGE_SIZE + 1) + (callHasMore ? '' : ' (last)');
     const agentFilter = document.getElementById('agent-filter');
-    const selectedAgent = agentFilter.value;
     const slugs = [...new Set([...agents.agents.map((a) => a.slug), ...callRows.map((c) => c.agent_slug)])].sort();
     agentFilter.innerHTML = '<option value="">All agents</option>' +
       slugs.map((slug) => `<option value="${esc(slug)}">${esc(slug)}</option>`).join('');
@@ -173,6 +174,7 @@ async function load() {
     renderCalls();
     const cards = [['Agents', agents.agents.length], ['Providers', providers.providers.length],
       ['Calls', Object.values(summary).reduce((a, b) => a + b, 0)],
+      ['Active', summary.active || 0],
       ['Completed', summary.completed || 0]];
     document.getElementById('cards').innerHTML = cards.map(([label, value]) =>
       `<div class="card"><b>${value}</b>${esc(label)}</div>`).join('');
@@ -246,7 +248,7 @@ providerForm.addEventListener('submit', async (event) => {
 });
 providerCancel.addEventListener('click', resetProviderForm);
 document.getElementById('call-filter').addEventListener('change', renderCalls);
-document.getElementById('agent-filter').addEventListener('change', renderCalls);
+document.getElementById('agent-filter').addEventListener('change', () => { load(); });
 document.getElementById('call-search').addEventListener('input', renderCalls);
 document.getElementById('calls-prev').addEventListener('click', () => {
   callOffset = Math.max(0, callOffset - CALL_PAGE_SIZE);

@@ -217,7 +217,7 @@ class OperatorApp:
         query: dict[str, str],
     ) -> Response:
         if rest == ["summary"] and method == "GET":
-            return 200, self.calls.summary()
+            return 200, self.calls.summary(agent_slug=query.get("agent") or None)
         if not rest:
             if method == "GET":
                 records = self.calls.list(
