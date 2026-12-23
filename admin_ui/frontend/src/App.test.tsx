@@ -288,6 +288,27 @@ describe('App routing', () => {
                     ],
                 });
             }
+            if (url === '/admin/tool-calls/summary') {
+                return jsonResponse({ total: 1, statuses: { ok: 1 } });
+            }
+            if (url.startsWith('/admin/tool-calls?')) {
+                return jsonResponse({
+                    tool_calls: [
+                        {
+                            id: 1,
+                            call_uuid: '6d5649b7-badf-47da-befd-5c56e1d06fb7',
+                            agent_slug: 'reception',
+                            tool: 'transfer',
+                            status: 'ok',
+                            detail: '{"destination": "1001"}',
+                            created_at: '2026-12-01T10:00:00+00:00',
+                        },
+                    ],
+                    count: 1,
+                    limit: 25,
+                    offset: 0,
+                });
+            }
             return jsonResponse({});
         });
         vi.stubGlobal('fetch', fetchMock);
@@ -298,6 +319,8 @@ describe('App routing', () => {
         ).toBeInTheDocument();
         expect(screen.getByText('destination')).toBeInTheDocument();
         expect(screen.getByText('one of: aleg, bleg, both')).toBeInTheDocument();
+        expect(await screen.findByText('{"destination": "1001"}')).toBeInTheDocument();
+        expect(screen.getByText('1 total')).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '/tools');
     });
 

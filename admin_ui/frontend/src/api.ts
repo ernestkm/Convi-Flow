@@ -102,6 +102,28 @@ export interface ToolListResponse {
     tools: ToolDefinition[];
 }
 
+export interface ToolCallRecord {
+    id: number;
+    call_uuid: string;
+    agent_slug: string;
+    tool: string;
+    status: string;
+    detail: string;
+    created_at: string;
+}
+
+export interface ToolCallListResponse {
+    tool_calls: ToolCallRecord[];
+    count: number;
+    limit: number;
+    offset: number;
+}
+
+export interface ToolCallSummaryResponse {
+    total: number;
+    statuses: Record<string, number>;
+}
+
 export type ToolsPolicy = Record<string, Record<string, unknown>>;
 
 export interface Agent {
@@ -187,6 +209,9 @@ export const api = {
     },
     callSummary: () => request<CallSummaryResponse>('/admin/calls/summary'),
     tools: () => request<ToolListResponse>('/admin/tools'),
+    toolCalls: (limit = 25) =>
+        request<ToolCallListResponse>(`/admin/tool-calls?limit=${limit}`),
+    toolCallSummary: () => request<ToolCallSummaryResponse>('/admin/tool-calls/summary'),
     agents: () => request<AgentListResponse>('/admin/agents'),
     agent: (slug: string) => request<Agent>(`/admin/agents/${slug}`),
     createAgent: (input: AgentInput) =>

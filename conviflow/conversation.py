@@ -41,6 +41,12 @@ class LLMProvider(Protocol):
     def complete(self, messages: list[ChatMessage]) -> str: ...
 
 
+class ToolRecorder(Protocol):
+    def tool_called(
+        self, call_uuid: str, tool: str, status: str, detail: str = ""
+    ) -> None: ...
+
+
 class MediaTransport(Protocol):
     def play_pcm(self, pcm: bytes) -> None: ...
 
@@ -93,6 +99,7 @@ class CallSession:
     _speech_generation: int = 0
     _transferred: bool = False
     call_recorder: CallRecorder | None = None
+    tool_recorder: ToolRecorder | None = None
     tools: ToolRegistry | None = None
     telephony: TelephonyTools | None = None
     tool_domain: str = ""
@@ -426,10 +433,25 @@ class CallSession:
             LOGGER.warning(
                 "Tool %s failed for call %s: %s", call.name, self.call_uuid, exc
             )
+            self._record_tool(call, "error", {"error": str(exc)})
             return {"error": str(exc)}
         if result.get("handoff"):
             self._transferred = True
+        self._record_tool(call, "ok", result)
         return result
+
+    def _record_tool(
+        self, call: ToolCall, status: str, result: dict[str, Any]
+    ) -> None:
+        if self.tool_recorder is None or self.call_uuid is None:
+            return
+        detail = json.dumps(
+            {"arguments": call.arguments, "result": result}, sort_keys=True
+        )
+        try:
+            self.tool_recorder.tool_called(self.call_uuid, call.name, status, detail)
+        except Exception:
+            LOGGER.exception("Could not record tool call for call %s", self.call_uuid)
 
     def _speak(self, text: str, marker: str | None = None) -> None:
         """Queue speech for the synthesis worker; never blocks the media loop."""
@@ -505,6 +527,7 @@ def build_call_session(
     *,
     call_uuid: str | None = None,
     call_recorder: CallRecorder | None = None,
+    tool_recorder: ToolRecorder | None = None,
     tools: ToolRegistry | None = None,
     telephony: TelephonyTools | None = None,
     tool_domain: str = "",
@@ -537,6 +560,7 @@ def build_call_session(
         call_uuid=call_uuid,
         sample_rate=settings.freeswitch.sample_rate,
         call_recorder=call_recorder,
+        tool_recorder=tool_recorder,
         tools=tools,
         telephony=telephony,
         tool_domain=tool_domain,

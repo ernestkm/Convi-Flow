@@ -443,9 +443,54 @@ class AdminCallsEndpointTests(unittest.TestCase):
         status, _payload = self.request("POST", "/admin/calls")
         self.assertEqual(status, 404)
 
+    def test_tool_call_history_and_summary(self) -> None:
+        self.store.record_tool_call(
+            CALL_A,
+            agent_slug="reception",
+            tool="transfer",
+            status="ok",
+            detail='{"destination":"1001"}',
+        )
+        self.store.record_tool_call(
+            CALL_B, agent_slug="reception", tool="extension_status", status="error"
+        )
+        status, payload = self.request("GET", "/admin/tool-calls")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 2)
+        self.assertEqual(payload["tool_calls"][0]["tool"], "extension_status")
+        status, payload = self.request("GET", f"/admin/tool-calls?call_uuid={CALL_A}")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 1)
+        self.assertEqual(payload["tool_calls"][0]["detail"], '{"destination":"1001"}')
+        status, payload = self.request("GET", "/admin/tool-calls?tool=transfer")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["count"], 1)
+        status, payload = self.request("GET", "/admin/tool-calls/summary")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload, {"total": 2, "statuses": {"error": 1, "ok": 1}})
+        for query in (
+            "limit=abc",
+            "limit=0",
+            "limit=501",
+            "offset=-1",
+            "call_uuid=nope",
+            "tool=" + "a" * 129,
+        ):
+            status, payload = self.request("GET", f"/admin/tool-calls?{query}")
+            self.assertEqual(status, 400, query)
+            self.assertIn("error", payload)
+        status, _payload = self.request("GET", "/admin/tool-calls", auth=None)
+        self.assertEqual(status, 401)
+
     def test_unconfigured_call_store_fails_closed_with_503(self) -> None:
         self.context.call_store = None
-        for path in ("/admin/calls", "/admin/calls/summary", f"/admin/calls/{CALL_A}"):
+        for path in (
+            "/admin/calls",
+            "/admin/calls/summary",
+            f"/admin/calls/{CALL_A}",
+            "/admin/tool-calls",
+            "/admin/tool-calls/summary",
+        ):
             status, payload = self.request("GET", path)
             self.assertEqual(status, 503, path)
             self.assertIn("not configured", payload["error"])

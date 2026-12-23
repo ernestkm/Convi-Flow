@@ -31,7 +31,7 @@ from urllib.parse import parse_qs, urlparse
 from .config import Settings
 from .errors import ConfigError, ConviFlowError
 from .operator.agents import AgentStore
-from .operator.calls import MAX_PAGE_SIZE, CallRecord, CallStore
+from .operator.calls import MAX_PAGE_SIZE, MAX_TOOL_NAME_LENGTH, CallRecord, CallStore
 from .tools import TOOL_DEFINITIONS
 
 LOGGER = logging.getLogger(__name__)
@@ -356,6 +356,10 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                         "config": context.settings.redacted(),
                     },
                 )
+            elif path == "/admin/tool-calls" and method == "GET":
+                self._handle_tool_calls(query)
+            elif path == "/admin/tool-calls/summary" and method == "GET":
+                self._handle_tool_calls_summary()
             elif path == "/admin/tools" and method == "GET":
                 self._handle_tools()
             elif path == "/admin/agents":
@@ -444,6 +448,56 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Call not found"})
             return
         self._send_json(200, _call_payload(record))
+
+    def _handle_tool_calls(self, query: dict[str, list[str]]) -> None:
+        store = self.server.context.call_store
+        if store is None:
+            self._send_json(503, {"error": "Tool call history is not configured"})
+            return
+        limit, error = self._query_int(
+            query, "limit", default=DEFAULT_CALL_LIMIT, minimum=1, maximum=MAX_PAGE_SIZE
+        )
+        if error:
+            self._send_json(400, {"error": error})
+            return
+        offset, error = self._query_int(query, "offset", default=0, minimum=0, maximum=None)
+        if error:
+            self._send_json(400, {"error": error})
+            return
+        call_uuid = ((query.get("call_uuid") or [""])[0]).strip() or None
+        tool = ((query.get("tool") or [""])[0]).strip() or None
+        if tool is not None and len(tool) > MAX_TOOL_NAME_LENGTH:
+            self._send_json(
+                400,
+                {"error": f"tool must be at most {MAX_TOOL_NAME_LENGTH} characters"},
+            )
+            return
+        try:
+            records = store.list_tool_calls(
+                limit=limit, offset=offset, call_uuid=call_uuid, tool=tool
+            )
+        except ConfigError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        self._send_json(
+            200,
+            {
+                "tool_calls": [asdict(record) for record in records],
+                "count": len(records),
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+
+    def _handle_tool_calls_summary(self) -> None:
+        store = self.server.context.call_store
+        if store is None:
+            self._send_json(503, {"error": "Tool call history is not configured"})
+            return
+        statuses = store.tool_call_summary()
+        self._send_json(
+            200, {"total": sum(statuses.values()), "statuses": statuses}
+        )
 
     def _handle_tools(self) -> None:
         self._send_json(

@@ -404,6 +404,8 @@ Convi-Flow operator console. It is fail-closed and disabled by default:
 | `/admin/calls?limit=N&offset=M&agent=SLUG` | GET | Newest-first call history from `operator.calls_db` (default limit 50, maximum 500, non-negative offset, optional agent filter bounded to 128 characters). Returns lifecycle fields only — stored metadata is never included. `503` when call persistence is not configured. |
 | `/admin/calls/summary` | GET | Total calls and outcome counts. `503` when call persistence is not configured. |
 | `/admin/calls/{uuid}` | GET | One call by canonical lowercase UUID (`400` for invalid UUIDs, `404` when absent). `503` when call persistence is not configured. |
+| `/admin/tool-calls?limit=N&offset=M&call_uuid=UUID&tool=NAME` | GET | Newest-first tool execution history from the call database (same bounds as call history). `503` when call persistence is not configured. |
+| `/admin/tool-calls/summary` | GET | Tool execution counts by status. `503` when call persistence is not configured. |
 | `/admin/tools` | GET | Telephony tool catalog (name, description, argument schema) from the engine registry. |
 | `/admin/agents` | GET, POST | List Agents or create one. `503` when `operator.agents_db` is not configured. |
 | `/admin/agents/{slug}` | GET, PATCH, DELETE | Read, update, or delete one Agent (`404` when absent). `503` when `operator.agents_db` is not configured. |
@@ -419,7 +421,9 @@ Restart behavior and boundaries:
   setting is absent they return `503` rather than inventing an empty history.
   `CallStore` uses SQLite WAL so the engine, the local operator service, and
   the admin read path can share the database safely; access within the engine
-  process is additionally serialized with a lock.
+  process is additionally serialized with a lock. Tool execution records live
+  in the same database and keep only a bounded detail string, never raw media
+  or credentials.
 - Agent endpoints read and write the `AgentStore` at `operator.agents_db` and
   validate `tools_policy` against the tool registry on create and update; an
   unknown tool or malformed option is rejected with `400`. They return `503`

@@ -40,6 +40,8 @@ PROXY_GET_PATHS = frozenset(
         "/admin/logs",
         "/admin/config",
         "/admin/calls",
+        "/admin/tool-calls",
+        "/admin/tool-calls/summary",
         "/admin/tools",
         "/admin/agents",
     }

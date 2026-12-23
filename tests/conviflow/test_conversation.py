@@ -154,6 +154,7 @@ def make_session(
     tools: ToolRegistry | None = None,
     telephony: object | None = None,
     tool_domain: str = "",
+    tool_recorder: object | None = None,
 ) -> CallSession:
     return CallSession(
         config=config or ConversationConfig(),
@@ -165,6 +166,7 @@ def make_session(
         tools=tools,
         telephony=telephony,  # type: ignore[arg-type]
         tool_domain=tool_domain,
+        tool_recorder=tool_recorder,  # type: ignore[arg-type]
     )
 
 
@@ -183,12 +185,16 @@ class FakeRecorder:
     def __init__(self) -> None:
         self.started_calls: list[str] = []
         self.finished_calls: list[tuple[str, str]] = []
+        self.tool_calls: list[tuple[str, str, str, str]] = []
 
     def started(self, call_uuid: str) -> None:
         self.started_calls.append(call_uuid)
 
     def finished(self, call_uuid: str, outcome: str = "completed", hangup_cause: str | None = None) -> None:
         self.finished_calls.append((call_uuid, outcome))
+
+    def tool_called(self, call_uuid: str, tool: str, status: str, detail: str = "") -> None:
+        self.tool_calls.append((call_uuid, tool, status, detail))
 
 
 class CallSessionTests(unittest.TestCase):
@@ -576,13 +582,41 @@ class ToolCallingTests(unittest.TestCase):
             ]
         )
         telephony = FakeTelephony()
+        recorder = FakeRecorder()
         session, media, speech = self.tool_session(llm, telephony)
+        session.tool_recorder = recorder
         session.process_utterance()
 
         self.assertEqual(telephony.transfers, [])
         self.assertEqual(media.disconnects, [])
         self.assertIn("not allowed", llm.calls[1][0][-1].content)
+        self.assertEqual(len(recorder.tool_calls), 1)
+        call_uuid, tool, status, detail = recorder.tool_calls[0]
+        self.assertEqual((call_uuid, tool, status), (CALL_UUID, "transfer", "error"))
+        self.assertIn("not allowed", detail)
         pump(session, lambda: "I can't transfer there." in speech.synthesized)
+
+    def test_successful_tool_execution_is_recorded(self) -> None:
+        llm = FakeToolLLM(
+            [
+                LLMReply(
+                    "",
+                    (ToolCall("call_1", "extension_status", {"extension": "1001"}),),
+                ),
+                LLMReply("That desk is registered.", ()),
+            ]
+        )
+        recorder = FakeRecorder()
+        session, _media, _speech = self.tool_session(
+            llm, FakeTelephony(), policy={"extension_status": {}}
+        )
+        session.tool_recorder = recorder
+        session.process_utterance()
+
+        self.assertEqual(len(recorder.tool_calls), 1)
+        call_uuid, tool, status, detail = recorder.tool_calls[0]
+        self.assertEqual((call_uuid, tool, status), (CALL_UUID, "extension_status", "ok"))
+        self.assertIn('"registered": true', detail)
 
     def test_tool_without_telephony_is_reported_to_the_model(self) -> None:
         llm = FakeToolLLM(

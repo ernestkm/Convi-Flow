@@ -108,6 +108,54 @@ class CallStoreTests(unittest.TestCase):
             list(pool.map(exercise, uuids))
         self.assertEqual(store.summary(), {"completed": 32})
 
+    def test_tool_calls_are_recorded_listed_and_summarized(self) -> None:
+        store = make_store()
+        first = store.record_tool_call(
+            CALL_A, agent_slug="reception", tool="transfer", status="ok", detail='{"destination":"1001"}'
+        )
+        second = store.record_tool_call(
+            CALL_B, agent_slug="sales", tool="extension_status", status="error"
+        )
+        self.assertGreater(second.id, first.id)
+        records = store.list_tool_calls()
+        self.assertEqual([record.id for record in records], [second.id, first.id])
+        self.assertEqual(records[1].detail, '{"destination":"1001"}')
+        self.assertEqual([record.id for record in store.list_tool_calls(limit=1)], [second.id])
+        self.assertEqual(
+            [record.id for record in store.list_tool_calls(call_uuid=CALL_A)], [first.id]
+        )
+        self.assertEqual(
+            [record.id for record in store.list_tool_calls(tool="extension_status")],
+            [second.id],
+        )
+        self.assertEqual(store.tool_call_summary(), {"error": 1, "ok": 1})
+
+    def test_tool_call_validation_and_bounded_detail(self) -> None:
+        store = make_store()
+        with self.assertRaisesRegex(ConfigError, "UUID"):
+            store.record_tool_call("not-a-uuid", agent_slug="a", tool="transfer", status="ok")
+        with self.assertRaisesRegex(ConfigError, "agent_slug"):
+            store.record_tool_call(CALL_A, agent_slug=" ", tool="transfer", status="ok")
+        with self.assertRaisesRegex(ConfigError, "tool"):
+            store.record_tool_call(CALL_A, agent_slug="a", tool="bad tool", status="ok")
+        with self.assertRaisesRegex(ConfigError, "status"):
+            store.record_tool_call(CALL_A, agent_slug="a", tool="transfer", status="maybe")
+        record = store.record_tool_call(
+            CALL_A, agent_slug="a", tool="transfer", status="ok", detail="x" * 1000
+        )
+        self.assertEqual(len(record.detail), 500)
+
+    def test_recorder_persists_tool_calls(self) -> None:
+        from conviflow.operator.calls import CallStoreRecorder
+
+        store = make_store()
+        recorder = CallStoreRecorder(store, agent_slug="reception")
+        recorder.tool_called(CALL_A, "transfer", "ok", '{"destination":"1001"}')
+        recorder.tool_called(CALL_A, "transfer", "error", '{"error":"not allowed"}')
+        records = store.list_tool_calls()
+        self.assertEqual([record.status for record in records], ["error", "ok"])
+        self.assertTrue(all(record.agent_slug == "reception" for record in records))
+
     def test_persistence_across_reopen(self) -> None:
         store = make_store()
         store.start(CALL_A, agent_slug="reception", metadata={"caller": "1001"})

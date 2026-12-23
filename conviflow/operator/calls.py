@@ -18,7 +18,10 @@ from ..errors import ConfigError
 ACTIVE = "active"
 FINAL_OUTCOMES = frozenset({"completed", "transferred", "abandoned", "failed", "no_response"})
 DIRECTIONS = frozenset({"inbound", "outbound"})
+TOOL_STATUSES = frozenset({"ok", "error"})
 MAX_PAGE_SIZE = 500
+MAX_TOOL_NAME_LENGTH = 128
+MAX_TOOL_DETAIL_LENGTH = 500
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +39,17 @@ CREATE TABLE IF NOT EXISTS calls (
 );
 CREATE INDEX IF NOT EXISTS calls_started_at ON calls (started_at DESC);
 CREATE INDEX IF NOT EXISTS calls_agent ON calls (agent_slug, started_at DESC);
+CREATE TABLE IF NOT EXISTS tool_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    call_uuid TEXT NOT NULL,
+    agent_slug TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    status TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tool_calls_call ON tool_calls (call_uuid, id DESC);
+CREATE INDEX IF NOT EXISTS tool_calls_created ON tool_calls (created_at DESC, id DESC);
 """
 
 
@@ -50,6 +64,17 @@ class CallRecord:
     duration_sec: float = 0.0
     hangup_cause: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ToolCallRecord:
+    id: int
+    call_uuid: str
+    agent_slug: str
+    tool: str
+    status: str
+    detail: str
+    created_at: str
 
 
 def _now() -> str:
@@ -209,6 +234,93 @@ class CallStore:
             ).fetchall()
         return {row["outcome"]: row["total"] for row in rows}
 
+    @staticmethod
+    def _row_to_tool_call(row: sqlite3.Row) -> ToolCallRecord:
+        return ToolCallRecord(
+            id=row["id"],
+            call_uuid=row["call_uuid"],
+            agent_slug=row["agent_slug"],
+            tool=row["tool"],
+            status=row["status"],
+            detail=row["detail"],
+            created_at=row["created_at"],
+        )
+
+    def record_tool_call(
+        self,
+        call_uuid: str,
+        *,
+        agent_slug: str,
+        tool: str,
+        status: str,
+        detail: str = "",
+    ) -> ToolCallRecord:
+        """Persist one bounded tool execution record for operator review."""
+        call_uuid = _canonical_uuid(call_uuid)
+        if not agent_slug.strip():
+            raise ConfigError("agent_slug must not be empty")
+        tool_name = tool.strip() if isinstance(tool, str) else ""
+        if (
+            not tool_name
+            or len(tool_name) > MAX_TOOL_NAME_LENGTH
+            or any(character.isspace() for character in tool_name)
+        ):
+            raise ConfigError("tool must be a single token")
+        if status not in TOOL_STATUSES:
+            raise ConfigError(f"status must be one of {', '.join(sorted(TOOL_STATUSES))}")
+        detail_text = (detail or "")[:MAX_TOOL_DETAIL_LENGTH]
+        with self._lock:
+            cursor = self._db.execute(
+                "INSERT INTO tool_calls (call_uuid, agent_slug, tool, status, detail, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    call_uuid,
+                    agent_slug.strip(),
+                    tool_name,
+                    status,
+                    detail_text,
+                    _now(),
+                ),
+            )
+            self._db.commit()
+            row = self._db.execute(
+                "SELECT * FROM tool_calls WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        return self._row_to_tool_call(row)
+
+    def list_tool_calls(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        call_uuid: str | None = None,
+        tool: str | None = None,
+    ) -> list[ToolCallRecord]:
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        offset = max(0, int(offset))
+        clauses: list[str] = []
+        values: list[Any] = []
+        if call_uuid:
+            clauses.append("call_uuid = ?")
+            values.append(_canonical_uuid(call_uuid))
+        if tool:
+            clauses.append("tool = ?")
+            values.append(tool)
+        where = f"WHERE {' AND '.join(clauses)} " if clauses else ""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT * FROM tool_calls {where}ORDER BY id DESC LIMIT ? OFFSET ?",
+                (*values, limit, offset),
+            ).fetchall()
+        return [self._row_to_tool_call(row) for row in rows]
+
+    def tool_call_summary(self) -> dict[str, int]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT status, COUNT(*) AS total FROM tool_calls GROUP BY status ORDER BY status"
+            ).fetchall()
+        return {row["status"]: row["total"] for row in rows}
+
 
 class CallStoreRecorder:
     """CallRecorder adapter that persists lifecycle events in a CallStore."""
@@ -236,5 +348,27 @@ class CallStoreRecorder:
             except (ConfigError, sqlite3.Error) as exc:
                 LOGGER.warning("Could not record call finish for %s: %s", call_uuid, exc)
 
+    def tool_called(
+        self, call_uuid: str, tool: str, status: str, detail: str = ""
+    ) -> None:
+        with self._lock:
+            try:
+                self.store.record_tool_call(
+                    call_uuid,
+                    agent_slug=self.agent_slug,
+                    tool=tool,
+                    status=status,
+                    detail=detail,
+                )
+            except (ConfigError, sqlite3.Error) as exc:
+                LOGGER.warning("Could not record tool call for %s: %s", call_uuid, exc)
 
-__all__ = ["ACTIVE", "CallRecord", "CallStore", "CallStoreRecorder", "FINAL_OUTCOMES"]
+
+__all__ = [
+    "ACTIVE",
+    "CallRecord",
+    "CallStore",
+    "CallStoreRecorder",
+    "FINAL_OUTCOMES",
+    "ToolCallRecord",
+]
