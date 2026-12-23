@@ -564,6 +564,34 @@ class ToolCallingTests(unittest.TestCase):
         self.assertEqual(media.disconnects, ["transferred"])
         self.assertEqual(len(llm.calls), 1)
 
+    def test_hangup_tool_finalizes_after_a_goodbye(self) -> None:
+        llm = FakeToolLLM(
+            [LLMReply("Goodbye!", (ToolCall("call_1", "hangup", {}),))]
+        )
+        session, media, speech = self.tool_session(
+            llm, FakeTelephony(), policy={"hangup": {}}
+        )
+        esl = FakeESL()
+        with patch("conviflow.conversation.ESLClient", return_value=esl):
+            session.process_utterance()
+            pump(session, lambda: bool(media.marks))
+            self.assertEqual(media.marks, ["goodbye"])
+            self.assertIn("Goodbye!", speech.synthesized)
+            session.handle_event(
+                {"type": "mark", "data": {"name": "goodbye", "event": "playout"}}
+            )
+        self.assertEqual(media.disconnects, ["goodbye"])
+        self.assertEqual(esl.hangups, [CALL_UUID])
+
+    def test_hangup_tool_without_text_speaks_the_configured_goodbye(self) -> None:
+        llm = FakeToolLLM([LLMReply("", (ToolCall("call_1", "hangup", {}),))])
+        session, _media, speech = self.tool_session(
+            llm, FakeTelephony(), policy={"hangup": {}}
+        )
+        session.process_utterance()
+        pump(session, lambda: bool(speech.synthesized))
+        self.assertEqual(speech.synthesized, [session.config.goodbye])
+
     def test_tool_result_is_returned_to_the_model(self) -> None:
         llm = FakeToolLLM(
             [

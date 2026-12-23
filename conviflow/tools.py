@@ -27,6 +27,7 @@ TRANSFER_TOOL = "transfer"
 EXTENSION_STATUS_TOOL = "extension_status"
 VOICEMAIL_TOOL = "voicemail"
 SEND_DTMF_TOOL = "send_dtmf"
+HANGUP_TOOL = "hangup"
 HTTP_LOOKUP_TOOL = "http_lookup"
 MAX_TRANSFER_DESTINATIONS = 64
 MAX_VOICEMAIL_MAILBOXES = 64
@@ -113,6 +114,15 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             "additionalProperties": False,
         },
     ),
+    HANGUP_TOOL: ToolDefinition(
+        name=HANGUP_TOOL,
+        description="End the call after a short goodbye.",
+        parameters={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+    ),
     HTTP_LOOKUP_TOOL: ToolDefinition(
         name=HTTP_LOOKUP_TOOL,
         description="Look up data from an operator-approved HTTP endpoint.",
@@ -182,9 +192,12 @@ def _validate_token(value: Any, pattern: re.Pattern[str], name: str) -> str:
 
 
 def _validate_transfer_options(options: dict[str, Any]) -> dict[str, Any]:
-    unknown = sorted(set(options) - {"mode", "destinations"})
+    unknown = sorted(set(options) - {"mode", "destinations", "require_registered"})
     if unknown:
         raise ConfigError(f"Unknown transfer option: {unknown[0]}")
+    require_registered = options.get("require_registered", False)
+    if not isinstance(require_registered, bool):
+        raise ConfigError("transfer require_registered must be a boolean")
     mode = options.get("mode", "selected")
     if mode not in TRANSFER_MODES:
         raise ConfigError("transfer mode must be 'selected' or 'any'")
@@ -201,7 +214,10 @@ def _validate_transfer_options(options: dict[str, Any]) -> dict[str, Any]:
         if destination in destinations:
             raise ConfigError(f"transfer destinations contain a duplicate: {destination}")
         destinations.append(destination)
-    return {"mode": mode, "destinations": destinations}
+    normalized = {"mode": mode, "destinations": destinations}
+    if require_registered:
+        normalized["require_registered"] = True
+    return normalized
 
 
 def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
@@ -307,6 +323,10 @@ def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]
         if options:
             raise ConfigError(f"Unknown send_dtmf option: {sorted(options)[0]}")
         return {}
+    if name == HANGUP_TOOL:
+        if options:
+            raise ConfigError(f"Unknown hangup option: {sorted(options)[0]}")
+        return {}
     if name == HTTP_LOOKUP_TOOL:
         return _validate_http_lookup_options(options)
     raise ConfigError(f"Unknown tool {name!r} in tools policy")
@@ -368,6 +388,8 @@ class ToolRegistry:
             return self._execute_http_lookup(arguments, context)
         if name == SEND_DTMF_TOOL:
             return self._execute_send_dtmf(arguments, context)
+        if name == HANGUP_TOOL:
+            return self._execute_hangup(arguments)
         raise ToolError(f"Unknown tool {name!r}")
 
     def _execute_transfer(
@@ -395,6 +417,14 @@ class ToolRegistry:
             raise ToolError(
                 f"Transfer destination {destination!r} is not allowed by this Agent's policy"
             )
+        if policy.get("require_registered"):
+            if not context.domain:
+                raise ToolError("transfer requires a configured FreeSWITCH domain")
+            status = context.esl.extension_status(destination, context.domain)
+            if not status.registered:
+                raise ToolError(
+                    f"Transfer destination {destination!r} is not registered"
+                )
         context.esl.transfer(
             context.call_uuid,
             destination,
@@ -474,6 +504,12 @@ class ToolRegistry:
         context.esl.send_dtmf(context.call_uuid, digits)
         return {"tool": SEND_DTMF_TOOL, "status": "ok"}
 
+    @staticmethod
+    def _execute_hangup(arguments: Mapping[str, Any]) -> dict[str, Any]:
+        if arguments:
+            raise ToolError(f"Unknown hangup argument: {sorted(arguments)[0]}")
+        return {"tool": HANGUP_TOOL, "status": "ok", "finalize": True}
+
     def _execute_http_lookup(
         self, arguments: Mapping[str, Any], context: ToolContext
     ) -> dict[str, Any]:
@@ -548,6 +584,7 @@ class ToolRegistry:
 
 __all__ = [
     "EXTENSION_STATUS_TOOL",
+    "HANGUP_TOOL",
     "HTTP_LOOKUP_TOOL",
     "SEND_DTMF_TOOL",
     "TOOL_DEFINITIONS",

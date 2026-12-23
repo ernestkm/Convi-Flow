@@ -539,7 +539,14 @@ class AdminAgentEndpointTests(unittest.TestCase):
         names = [tool["name"] for tool in payload["tools"]]
         self.assertEqual(
             names,
-            ["transfer", "extension_status", "voicemail", "send_dtmf", "http_lookup"],
+            [
+                "transfer",
+                "extension_status",
+                "voicemail",
+                "send_dtmf",
+                "hangup",
+                "http_lookup",
+            ],
         )
         self.assertIn("parameters", payload["tools"][0])
 

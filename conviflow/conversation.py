@@ -98,6 +98,7 @@ class CallSession:
     _failure_spoken: bool = False
     _speech_generation: int = 0
     _transferred: bool = False
+    _hangup_requested: bool = False
     call_recorder: CallRecorder | None = None
     tool_recorder: ToolRecorder | None = None
     tools: ToolRegistry | None = None
@@ -369,6 +370,16 @@ class CallSession:
                 # without hanging up the call we just handed off.
                 self.finish(reason="transferred")
                 return
+            if self._hangup_requested:
+                self.history.extend(
+                    [ChatMessage("user", transcript), ChatMessage("assistant", reply)]
+                )
+                self._finalizing = True
+                self._final_marker = (
+                    "goodbye" if getattr(self.media, "binary_playback", False) else None
+                )
+                self._speak(reply or self.config.goodbye, marker=self._final_marker)
+                return
             self.history.extend([ChatMessage("user", transcript), ChatMessage("assistant", reply)])
 
         if should_hangup:
@@ -411,6 +422,8 @@ class CallSession:
                 )
             if self._transferred:
                 return ""
+            if self._hangup_requested:
+                return result.content
         LOGGER.warning("Tool round limit reached for call %s", self.call_uuid or "unknown")
         return TOOL_LIMIT_REPLY
 
@@ -437,6 +450,8 @@ class CallSession:
             return {"error": str(exc)}
         if result.get("handoff"):
             self._transferred = True
+        if result.get("finalize"):
+            self._hangup_requested = True
         self._record_tool(call, "ok", result)
         return result
 

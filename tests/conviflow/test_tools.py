@@ -10,6 +10,7 @@ from conviflow.freeswitch.esl import ExtensionStatus
 from conviflow.http import HttpResponse
 from conviflow.tools import (
     EXTENSION_STATUS_TOOL,
+    HANGUP_TOOL,
     HTTP_LOOKUP_TOOL,
     SEND_DTMF_TOOL,
     TRANSFER_TOOL,
@@ -143,6 +144,29 @@ class ToolsPolicyTests(unittest.TestCase):
     def test_extension_status_rejects_options(self) -> None:
         with self.assertRaisesRegex(ConfigError, "Unknown extension_status option"):
             validate_tools_policy({"extension_status": {"profile": "internal"}})
+
+    def test_transfer_require_registered_is_optional_and_typed(self) -> None:
+        self.assertEqual(
+            validate_tools_policy(
+                {"transfer": {"destinations": ["1001"], "require_registered": True}}
+            ),
+            {
+                "transfer": {
+                    "mode": "selected",
+                    "destinations": ["1001"],
+                    "require_registered": True,
+                }
+            },
+        )
+        with self.assertRaisesRegex(ConfigError, "require_registered"):
+            validate_tools_policy(
+                {"transfer": {"destinations": ["1001"], "require_registered": "yes"}}
+            )
+
+    def test_hangup_policy_takes_no_options(self) -> None:
+        self.assertEqual(validate_tools_policy({"hangup": {}}), {"hangup": {}})
+        with self.assertRaisesRegex(ConfigError, "Unknown hangup option"):
+            validate_tools_policy({"hangup": {"cause": "NORMAL_CLEARING"}})
 
     def test_send_dtmf_policy_takes_no_options(self) -> None:
         self.assertEqual(validate_tools_policy({"send_dtmf": {}}), {"send_dtmf": {}})
@@ -281,6 +305,43 @@ class ToolRegistryTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 with self.assertRaisesRegex(ToolError, message):
                     registry.execute("transfer", arguments, context(FakeTelephony()))
+
+    def test_transfer_can_require_a_registered_destination(self) -> None:
+        telephony = FakeTelephony()
+        registry = ToolRegistry(
+            {
+                TRANSFER_TOOL: {
+                    "destinations": ["1001"],
+                    "require_registered": True,
+                }
+            }
+        )
+        registry.execute("transfer", {"destination": "1001"}, context(telephony))
+        self.assertEqual(telephony.status_lookups, [("1001", DOMAIN, None)])
+        self.assertEqual(len(telephony.transfers), 1)
+
+        unregistered = FakeTelephony(
+            status=ExtensionStatus(
+                extension="1001", domain=DOMAIN, contact="", registered=False
+            )
+        )
+        with self.assertRaisesRegex(ToolError, "not registered"):
+            registry.execute("transfer", {"destination": "1001"}, context(unregistered))
+        self.assertEqual(unregistered.transfers, [])
+
+        with self.assertRaisesRegex(ToolError, "domain"):
+            registry.execute(
+                "transfer",
+                {"destination": "1001"},
+                ToolContext(esl=FakeTelephony(), call_uuid=CALL_UUID, domain=""),
+            )
+
+    def test_hangup_requests_finalization(self) -> None:
+        registry = ToolRegistry({HANGUP_TOOL: {}})
+        result = registry.execute("hangup", {}, context(FakeTelephony()))
+        self.assertTrue(result["finalize"])
+        with self.assertRaisesRegex(ToolError, "Unknown hangup argument"):
+            registry.execute("hangup", {"cause": "NORMAL"}, context(FakeTelephony()))
 
     def test_extension_status_returns_registration(self) -> None:
         telephony = FakeTelephony()

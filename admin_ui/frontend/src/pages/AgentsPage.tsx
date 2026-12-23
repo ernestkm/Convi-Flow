@@ -18,7 +18,9 @@ interface AgentForm {
     transferEnabled: boolean;
     transferMode: Mode;
     transferDestinations: string;
+    transferRequireRegistered: boolean;
     extensionStatusEnabled: boolean;
+    hangupEnabled: boolean;
     voicemailEnabled: boolean;
     voicemailMode: Mode;
     voicemailMailboxes: string;
@@ -40,7 +42,9 @@ const EMPTY_FORM: AgentForm = {
     transferEnabled: false,
     transferMode: 'selected',
     transferDestinations: '',
+    transferRequireRegistered: false,
     extensionStatusEnabled: false,
+    hangupEnabled: false,
     voicemailEnabled: false,
     voicemailMode: 'selected',
     voicemailMailboxes: '',
@@ -64,9 +68,11 @@ function policyFromForm(form: AgentForm): ToolsPolicy {
         policy.transfer = {
             mode: form.transferMode,
             destinations: splitList(form.transferDestinations),
+            ...(form.transferRequireRegistered ? { require_registered: true } : {}),
         };
     }
     if (form.extensionStatusEnabled) policy.extension_status = {};
+    if (form.hangupEnabled) policy.hangup = {};
     if (form.voicemailEnabled) {
         policy.voicemail = {
             mode: form.voicemailMode,
@@ -105,6 +111,7 @@ function formFromAgent(agent: Agent): AgentForm {
     const transfer = (policy.transfer ?? {}) as {
         mode?: Mode;
         destinations?: string[];
+        require_registered?: boolean;
     };
     const voicemail = (policy.voicemail ?? {}) as {
         mode?: Mode;
@@ -126,7 +133,9 @@ function formFromAgent(agent: Agent): AgentForm {
         transferEnabled: 'transfer' in policy,
         transferMode: transfer.mode ?? 'selected',
         transferDestinations: (transfer.destinations ?? []).join(', '),
+        transferRequireRegistered: transfer.require_registered === true,
         extensionStatusEnabled: 'extension_status' in policy,
+        hangupEnabled: 'hangup' in policy,
         voicemailEnabled: 'voicemail' in policy,
         voicemailMode: voicemail.mode ?? 'selected',
         voicemailMailboxes: (voicemail.mailboxes ?? []).join(', '),
@@ -492,6 +501,20 @@ export default function AgentsPage() {
                                                 className={inputClass}
                                             />
                                         </label>
+                                        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                                            <input
+                                                type="checkbox"
+                                                checked={form.transferRequireRegistered}
+                                                onChange={(event) =>
+                                                    update(
+                                                        'transferRequireRegistered',
+                                                        event.target.checked
+                                                    )
+                                                }
+                                                className="h-4 w-4 rounded border-border"
+                                            />
+                                            Require the destination to be registered
+                                        </label>
                                     </div>
                                 ) : null}
                             </div>
@@ -506,6 +529,18 @@ export default function AgentsPage() {
                                     className="h-4 w-4 rounded border-border"
                                 />
                                 extension_status {toolNames.has('extension_status') ? '' : '(unavailable)'}
+                            </label>
+
+                            <label className="flex items-center gap-2 text-sm text-foreground">
+                                <input
+                                    type="checkbox"
+                                    checked={form.hangupEnabled}
+                                    onChange={(event) =>
+                                        update('hangupEnabled', event.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded border-border"
+                                />
+                                hangup {toolNames.has('hangup') ? '' : '(unavailable)'}
                             </label>
 
                             <div className="space-y-2">
