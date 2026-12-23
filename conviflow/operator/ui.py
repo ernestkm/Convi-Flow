@@ -91,6 +91,8 @@ ADMIN_HTML = """<!doctype html>
 <div id="call-detail" hidden>
   <h3 id="call-detail-title"></h3>
   <pre id="call-detail-body"></pre>
+  <h4>Tool calls</h4>
+  <table><thead><tr><th>When</th><th>Tool</th><th>Status</th><th>Detail</th></tr></thead><tbody id="call-tool-calls"></tbody></table>
   <form id="call-finish-form" hidden>
     <select name="outcome">
       <option value="completed">Completed</option>
@@ -260,6 +262,10 @@ async function showCall(callUuid) {
   document.getElementById('call-detail-title').textContent = call.call_uuid;
   document.getElementById('call-detail-body').textContent = JSON.stringify(call, null, 2);
   document.getElementById('call-finish-form').hidden = call.outcome !== 'active';
+  const tools = await api('/api/calls/' + encodeURIComponent(callUuid) + '/tool-calls');
+  document.getElementById('call-tool-calls').innerHTML = tools.tool_calls
+    .map((t) => `<tr><td>${esc(t.created_at)}</td><td>${esc(t.tool)}</td><td>${esc(t.status)}</td><td>${esc(t.detail)}</td></tr>`)
+    .join('');
 }
 document.getElementById('call-detail-close').addEventListener('click', () => {
   selectedCall = null;

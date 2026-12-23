@@ -237,6 +237,14 @@ class OperatorApp:
                 )
             return 405, {"error": "method not allowed"}
         call_uuid = rest[0]
+        if len(rest) == 2 and rest[1] == "tool-calls" and method == "GET":
+            records = self.calls.list_tool_calls(
+                limit=int(query.get("limit", 50) or 50),
+                offset=int(query.get("offset", 0) or 0),
+                call_uuid=call_uuid,
+                tool=query.get("tool") or None,
+            )
+            return 200, {"tool_calls": [asdict(record) for record in records]}
         if len(rest) == 2 and rest[1] == "finish" and method == "POST":
             return 200, asdict(
                 self.calls.finish(

@@ -140,6 +140,24 @@ class OperatorAppTests(unittest.TestCase):
         self.assertIn('id="call-search"', ADMIN_HTML)
         for control in ('id="calls-prev"', 'id="calls-next"', 'id="calls-page"'):
             self.assertIn(control, ADMIN_HTML)
+        self.assertIn('id="call-tool-calls"', ADMIN_HTML)
+
+    def test_call_tool_calls_listing(self) -> None:
+        app = make_app()
+        app.calls.record_tool_call(
+            CALL_UUID, agent_slug="default", tool="transfer", status="ok", detail="to 1001"
+        )
+        status, body = app.dispatch("GET", f"/api/calls/{CALL_UUID}/tool-calls")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["tool_calls"][0]["tool"], "transfer")
+        self.assertEqual(body["tool_calls"][0]["detail"], "to 1001")
+        status, body = app.dispatch(
+            "GET", f"/api/calls/{CALL_UUID}/tool-calls", query={"tool": "voicemail"}
+        )
+        self.assertEqual((status, body["tool_calls"]), (200, []))
+        self.assertEqual(
+            app.dispatch("GET", "/api/calls/not-a-uuid/tool-calls")[0], 400
+        )
 
     def test_settings_reports_runtime_without_secrets(self) -> None:
         app = make_app()
