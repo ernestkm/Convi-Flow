@@ -10,6 +10,7 @@ from conviflow.freeswitch.esl import ExtensionStatus
 from conviflow.tools import (
     EXTENSION_STATUS_TOOL,
     TRANSFER_TOOL,
+    VOICEMAIL_TOOL,
     ToolContext,
     ToolRegistry,
     validate_tools_policy,
@@ -28,6 +29,7 @@ class FakeTelephony:
         error: Exception | None = None,
     ) -> None:
         self.transfers: list[tuple[str, str, str, str | None, str | None]] = []
+        self.voicemails: list[tuple[str, str, str, str]] = []
         self.status_lookups: list[tuple[str, str, str | None]] = []
         self.status = status or ExtensionStatus(
             extension="1001",
@@ -57,6 +59,18 @@ class FakeTelephony:
             raise self.error
         self.status_lookups.append((extension, domain, profile))
         return self.status
+
+    def voicemail(
+        self,
+        call_uuid: str,
+        mailbox: str,
+        domain: str,
+        *,
+        profile: str = "default",
+    ) -> None:
+        if self.error is not None:
+            raise self.error
+        self.voicemails.append((call_uuid, mailbox, domain, profile))
 
 
 def context(telephony: FakeTelephony) -> ToolContext:
@@ -118,6 +132,28 @@ class ToolsPolicyTests(unittest.TestCase):
     def test_extension_status_rejects_options(self) -> None:
         with self.assertRaisesRegex(ConfigError, "Unknown extension_status option"):
             validate_tools_policy({"extension_status": {"profile": "internal"}})
+
+    def test_voicemail_policy_normalizes(self) -> None:
+        self.assertEqual(
+            validate_tools_policy(
+                {"voicemail": {"mailboxes": ["1001"], "profile": "default"}}
+            ),
+            {"voicemail": {"mode": "selected", "mailboxes": ["1001"], "profile": "default"}},
+        )
+
+    def test_voicemail_policy_rejects_invalid_options(self) -> None:
+        cases = [
+            ({"mode": "always"}, "mode"),
+            ({"mailboxes": "1001"}, "mailboxes"),
+            ({"mailboxes": ["1001", "1001"]}, "duplicate"),
+            ({"mailboxes": ["bad mailbox"]}, "mailbox"),
+            ({"profile": "bad profile"}, "profile"),
+            ({"prefix": "9"}, "Unknown voicemail option"),
+        ]
+        for options, message in cases:
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(ConfigError, message):
+                    validate_tools_policy({"voicemail": options})
 
 
 class ToolRegistryTests(unittest.TestCase):
@@ -222,6 +258,45 @@ class ToolRegistryTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 with self.assertRaisesRegex(ToolError, message):
                     registry.execute("extension_status", arguments, context(FakeTelephony()))
+
+    def test_voicemail_executes_allowed_mailbox(self) -> None:
+        telephony = FakeTelephony()
+        registry = ToolRegistry(
+            {VOICEMAIL_TOOL: {"mailboxes": ["1001"], "profile": "default"}}
+        )
+        result = registry.execute("voicemail", {"mailbox": "1001"}, context(telephony))
+        self.assertEqual(
+            telephony.voicemails, [(CALL_UUID, "1001", DOMAIN, "default")]
+        )
+        self.assertTrue(result["handoff"])
+
+    def test_voicemail_rejects_mailbox_outside_policy(self) -> None:
+        telephony = FakeTelephony()
+        registry = ToolRegistry({VOICEMAIL_TOOL: {"mailboxes": ["1001"]}})
+        with self.assertRaisesRegex(ToolError, "not allowed"):
+            registry.execute("voicemail", {"mailbox": "1002"}, context(telephony))
+        self.assertEqual(telephony.voicemails, [])
+
+    def test_voicemail_requires_a_domain(self) -> None:
+        registry = ToolRegistry({VOICEMAIL_TOOL: {"mode": "any"}})
+        with self.assertRaisesRegex(ToolError, "domain"):
+            registry.execute(
+                "voicemail",
+                {"mailbox": "1001"},
+                ToolContext(esl=FakeTelephony(), call_uuid=CALL_UUID, domain=""),
+            )
+
+    def test_voicemail_rejects_invalid_arguments(self) -> None:
+        registry = ToolRegistry({VOICEMAIL_TOOL: {"mode": "any"}})
+        for arguments, message in (
+            ({}, "mailbox"),
+            ({"mailbox": ""}, "mailbox"),
+            ({"mailbox": "1001\r\napi status"}, "mailbox"),
+            ({"mailbox": "1001", "extension": "1002"}, "Unknown voicemail argument"),
+        ):
+            with self.subTest(arguments=arguments):
+                with self.assertRaisesRegex(ToolError, message):
+                    registry.execute("voicemail", arguments, context(FakeTelephony()))
 
     def test_esl_errors_propagate(self) -> None:
         telephony = FakeTelephony(error=ToolError("FreeSWITCH failed"))

@@ -287,6 +287,32 @@ class ESLClient:
             extension=user, domain=domain_value, contact=text, registered=True
         )
 
+    def voicemail(
+        self,
+        call_uuid: str,
+        mailbox: str,
+        domain: str,
+        *,
+        profile: str = "default",
+    ) -> None:
+        """Hand the call to mod_voicemail through the inline dialplan.
+
+        The voicemail application reads its profile, domain, and mailbox from
+        channel variables when it has no arguments, which keeps every ESL
+        command a single space-free token.
+        """
+        uuid_value = _require_call_uuid(call_uuid)
+        mailbox_value = _require_pattern(mailbox, DESTINATION_PATTERN, "Voicemail mailbox")
+        domain_value = _require_pattern(domain, DOMAIN_PATTERN, "Domain")
+        profile_value = _require_pattern(profile, CONTEXT_PATTERN, "Voicemail profile")
+        for name, value in (
+            ("voicemail_profile_name", profile_value),
+            ("voicemail_domain_name", domain_value),
+            ("voicemail_id", mailbox_value),
+        ):
+            self._require_ok(self.api(f"uuid_setvar {uuid_value} {name} {value}"))
+        self._require_ok(self.api(f"uuid_transfer {uuid_value} voicemail inline"))
+
     def start_audio_fork(
         self,
         call_uuid: str,

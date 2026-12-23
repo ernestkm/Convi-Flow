@@ -89,6 +89,7 @@ class FakeTelephony:
 
     def __init__(self) -> None:
         self.transfers: list[tuple] = []
+        self.voicemails: list[tuple] = []
         self.lookups: list[tuple] = []
 
     def transfer(
@@ -112,6 +113,16 @@ class FakeTelephony:
             contact="sip:1001@10.0.0.5",
             registered=True,
         )
+
+    def voicemail(
+        self,
+        call_uuid: str,
+        mailbox: str,
+        domain: str,
+        *,
+        profile: str = "default",
+    ) -> None:
+        self.voicemails.append((call_uuid, mailbox, domain, profile))
 
 
 class FakeESL:
@@ -480,6 +491,23 @@ class ToolCallingTests(unittest.TestCase):
         self.assertEqual(media.disconnects, ["transferred"])
         self.assertEqual(len(llm.calls), 1)
         self.assertEqual(session.history, [])
+
+    def test_voicemail_tool_also_ends_the_session(self) -> None:
+        llm = FakeToolLLM(
+            [LLMReply("", (ToolCall("call_1", "voicemail", {"mailbox": "1001"}),))]
+        )
+        telephony = FakeTelephony()
+        session, media, _speech = self.tool_session(
+            llm, telephony, policy={"voicemail": {"mailboxes": ["1001"]}}
+        )
+        session.process_utterance()
+
+        self.assertEqual(
+            telephony.voicemails,
+            [(CALL_UUID, "1001", "pbx.example.test", "default")],
+        )
+        self.assertEqual(media.disconnects, ["transferred"])
+        self.assertEqual(len(llm.calls), 1)
 
     def test_tool_result_is_returned_to_the_model(self) -> None:
         llm = FakeToolLLM(

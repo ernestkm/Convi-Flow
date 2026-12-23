@@ -17,9 +17,12 @@ from .freeswitch.esl import CONTEXT_PATTERN, DESTINATION_PATTERN, ExtensionStatu
 
 TRANSFER_TOOL = "transfer"
 EXTENSION_STATUS_TOOL = "extension_status"
+VOICEMAIL_TOOL = "voicemail"
 MAX_TRANSFER_DESTINATIONS = 64
+MAX_VOICEMAIL_MAILBOXES = 64
 TRANSFER_MODES = ("selected", "any")
 TRANSFER_LEGS = ("aleg", "bleg", "both")
+DEFAULT_VOICEMAIL_PROFILE = "default"
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,21 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             "additionalProperties": False,
         },
     ),
+    VOICEMAIL_TOOL: ToolDefinition(
+        name=VOICEMAIL_TOOL,
+        description="Send the call to a mailbox so the caller can leave a message.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "mailbox": {
+                    "type": "string",
+                    "description": "Mailbox extension to leave the message in.",
+                }
+            },
+            "required": ["mailbox"],
+            "additionalProperties": False,
+        },
+    ),
 }
 
 
@@ -82,6 +100,15 @@ class TelephonyTools(Protocol):
     def extension_status(
         self, extension: str, domain: str, *, profile: str | None = None
     ) -> ExtensionStatus: ...
+
+    def voicemail(
+        self,
+        call_uuid: str,
+        mailbox: str,
+        domain: str,
+        *,
+        profile: str = DEFAULT_VOICEMAIL_PROFILE,
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -122,6 +149,34 @@ def _validate_transfer_options(options: dict[str, Any]) -> dict[str, Any]:
     return {"mode": mode, "destinations": destinations}
 
 
+def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
+    unknown = sorted(set(options) - {"mode", "mailboxes", "profile"})
+    if unknown:
+        raise ConfigError(f"Unknown voicemail option: {unknown[0]}")
+    mode = options.get("mode", "selected")
+    if mode not in TRANSFER_MODES:
+        raise ConfigError("voicemail mode must be 'selected' or 'any'")
+    raw_mailboxes = options.get("mailboxes", [])
+    if not isinstance(raw_mailboxes, list):
+        raise ConfigError("voicemail mailboxes must be a list")
+    if len(raw_mailboxes) > MAX_VOICEMAIL_MAILBOXES:
+        raise ConfigError(
+            f"voicemail mailboxes must contain at most {MAX_VOICEMAIL_MAILBOXES} entries"
+        )
+    mailboxes: list[str] = []
+    for raw in raw_mailboxes:
+        mailbox = _validate_token(raw, DESTINATION_PATTERN, "mailbox")
+        if mailbox in mailboxes:
+            raise ConfigError(f"voicemail mailboxes contain a duplicate: {mailbox}")
+        mailboxes.append(mailbox)
+    profile = _validate_token(
+        options.get("profile", DEFAULT_VOICEMAIL_PROFILE),
+        CONTEXT_PATTERN,
+        "voicemail profile",
+    )
+    return {"mode": mode, "mailboxes": mailboxes, "profile": profile}
+
+
 def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]:
     if name == TRANSFER_TOOL:
         return _validate_transfer_options(options)
@@ -129,6 +184,8 @@ def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]
         if options:
             raise ConfigError(f"Unknown extension_status option: {sorted(options)[0]}")
         return {}
+    if name == VOICEMAIL_TOOL:
+        return _validate_voicemail_options(options)
     raise ConfigError(f"Unknown tool {name!r} in tools policy")
 
 
@@ -182,6 +239,8 @@ class ToolRegistry:
             return self._execute_transfer(arguments, context)
         if name == EXTENSION_STATUS_TOOL:
             return self._execute_extension_status(arguments, context)
+        if name == VOICEMAIL_TOOL:
+            return self._execute_voicemail(arguments, context)
         raise ToolError(f"Unknown tool {name!r}")
 
     def _execute_transfer(
@@ -219,6 +278,7 @@ class ToolRegistry:
         return {
             "tool": TRANSFER_TOOL,
             "status": "ok",
+            "handoff": True,
             "destination": destination,
             "leg": leg,
         }
@@ -246,11 +306,39 @@ class ToolRegistry:
             "contact": status.contact,
         }
 
+    def _execute_voicemail(
+        self, arguments: Mapping[str, Any], context: ToolContext
+    ) -> dict[str, Any]:
+        unknown = sorted(set(arguments) - {"mailbox"})
+        if unknown:
+            raise ToolError(f"Unknown voicemail argument: {unknown[0]}")
+        mailbox = _tool_token(arguments.get("mailbox"), DESTINATION_PATTERN, "mailbox")
+        policy = self.policy[VOICEMAIL_TOOL]
+        if policy["mode"] == "selected" and mailbox not in policy["mailboxes"]:
+            raise ToolError(
+                f"Voicemail mailbox {mailbox!r} is not allowed by this Agent's policy"
+            )
+        if not context.domain:
+            raise ToolError("voicemail requires a configured FreeSWITCH domain")
+        context.esl.voicemail(
+            context.call_uuid,
+            mailbox,
+            context.domain,
+            profile=policy["profile"],
+        )
+        return {
+            "tool": VOICEMAIL_TOOL,
+            "status": "ok",
+            "handoff": True,
+            "mailbox": mailbox,
+        }
+
 
 __all__ = [
     "EXTENSION_STATUS_TOOL",
     "TOOL_DEFINITIONS",
     "TRANSFER_TOOL",
+    "VOICEMAIL_TOOL",
     "TelephonyTools",
     "ToolContext",
     "ToolDefinition",

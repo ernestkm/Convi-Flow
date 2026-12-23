@@ -648,6 +648,46 @@ class ESLConfigTests(unittest.TestCase):
         )
         self.assertNotIn("leg=side", commands)
 
+    def test_voicemail_sets_channel_variables_and_transfers_inline(self) -> None:
+        replies = [b"+OK accepted\r\n\r\n"] + [
+            b"+OK accepted\r\n\r\n+OK\r\n\r\n"
+        ] * 4
+        sockets: list[FakeSocket] = []
+
+        def factory(_address: tuple[str, int], _timeout: float) -> FakeSocket:
+            sock = FakeSocket(replies[len(sockets)])
+            sockets.append(sock)
+            return sock
+
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(self.config, socket_factory=factory)
+            client.connect()
+            client.voicemail(CALL_UUID, "1001", "pbx.example.test")
+
+        commands = [sock.sent[-1].decode() for sock in sockets[1:]]
+        self.assertEqual(
+            commands,
+            [
+                f"api uuid_setvar {CALL_UUID} voicemail_profile_name default\n\n",
+                f"api uuid_setvar {CALL_UUID} voicemail_domain_name pbx.example.test\n\n",
+                f"api uuid_setvar {CALL_UUID} voicemail_id 1001\n\n",
+                f"api uuid_transfer {CALL_UUID} voicemail inline\n\n",
+            ],
+        )
+
+    def test_voicemail_validates_arguments_before_sending(self) -> None:
+        fake = FakeSocket()
+        client = ESLClient(self.config, socket_factory=lambda _address, _timeout: fake)
+        with self.assertRaisesRegex(CallControlError, "mailbox"):
+            client.voicemail(CALL_UUID, "1001\r\napi status", "pbx.example.test")
+        with self.assertRaisesRegex(CallControlError, "Domain"):
+            client.voicemail(CALL_UUID, "1001", "bad domain")
+        with self.assertRaisesRegex(CallControlError, "profile"):
+            client.voicemail(CALL_UUID, "1001", "pbx.example.test", profile="bad profile")
+        with self.assertRaisesRegex(CallControlError, "UUID"):
+            client.voicemail("call-1", "1001", "pbx.example.test")
+        self.assertEqual(fake.sent, [])
+
     def test_extension_status_propagates_api_errors(self) -> None:
         replies = [
             b"+OK accepted\r\n\r\n",

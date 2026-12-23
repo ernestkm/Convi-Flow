@@ -24,7 +24,7 @@ from .errors import ConviFlowError, ProviderError
 from .freeswitch import ESLClient
 from .media.session import MediaSession
 from .providers.llm import ChatMessage, ToolCall
-from .tools import TRANSFER_TOOL, TelephonyTools, ToolContext, ToolRegistry
+from .tools import TelephonyTools, ToolContext, ToolRegistry
 
 LOGGER = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 4
@@ -427,7 +427,7 @@ class CallSession:
                 "Tool %s failed for call %s: %s", call.name, self.call_uuid, exc
             )
             return {"error": str(exc)}
-        if call.name == TRANSFER_TOOL and result.get("status") == "ok":
+        if result.get("handoff"):
             self._transferred = True
         return result
 
