@@ -47,6 +47,10 @@ class ToolRecorder(Protocol):
     ) -> None: ...
 
 
+class TurnRecorder(Protocol):
+    def turn_recorded(self, call_uuid: str, role: str, text: str) -> None: ...
+
+
 class MediaTransport(Protocol):
     def play_pcm(self, pcm: bytes) -> None: ...
 
@@ -101,6 +105,7 @@ class CallSession:
     _hangup_requested: bool = False
     call_recorder: CallRecorder | None = None
     tool_recorder: ToolRecorder | None = None
+    turn_recorder: TurnRecorder | None = None
     tools: ToolRegistry | None = None
     telephony: TelephonyTools | None = None
     tool_domain: str = ""
@@ -350,6 +355,7 @@ class CallSession:
             self.call_uuid or "unknown",
             len(transcript),
         )
+        self._record_turn("caller", transcript)
 
         lowered = transcript.lower()
         should_hangup = any(marker in lowered for marker in self.config.hangup_markers)
@@ -378,6 +384,7 @@ class CallSession:
                 self._final_marker = (
                     "goodbye" if getattr(self.media, "binary_playback", False) else None
                 )
+                self._record_turn("assistant", reply or self.config.goodbye)
                 self._speak(reply or self.config.goodbye, marker=self._final_marker)
                 return
             self.history.extend([ChatMessage("user", transcript), ChatMessage("assistant", reply)])
@@ -385,8 +392,10 @@ class CallSession:
         if should_hangup:
             self._finalizing = True
             self._final_marker = "goodbye" if getattr(self.media, "binary_playback", False) else None
+            self._record_turn("assistant", reply)
             self._speak(reply, marker=self._final_marker)
         else:
+            self._record_turn("assistant", reply)
             self._speak(reply)
 
     def _respond(self, messages: list[ChatMessage]) -> str:
@@ -467,6 +476,14 @@ class CallSession:
             self.tool_recorder.tool_called(self.call_uuid, call.name, status, detail)
         except Exception:
             LOGGER.exception("Could not record tool call for call %s", self.call_uuid)
+
+    def _record_turn(self, role: str, text: str) -> None:
+        if self.turn_recorder is None or self.call_uuid is None or not text:
+            return
+        try:
+            self.turn_recorder.turn_recorded(self.call_uuid, role, text)
+        except Exception:
+            LOGGER.exception("Could not record %s turn for call %s", role, self.call_uuid)
 
     def _speak(self, text: str, marker: str | None = None) -> None:
         """Queue speech for the synthesis worker; never blocks the media loop."""
@@ -561,6 +578,7 @@ def build_call_session(
     call_uuid: str | None = None,
     call_recorder: CallRecorder | None = None,
     tool_recorder: ToolRecorder | None = None,
+    turn_recorder: TurnRecorder | None = None,
     tools: ToolRegistry | None = None,
     telephony: TelephonyTools | None = None,
     tool_domain: str = "",
@@ -594,6 +612,7 @@ def build_call_session(
         sample_rate=settings.freeswitch.sample_rate,
         call_recorder=call_recorder,
         tool_recorder=tool_recorder,
+        turn_recorder=turn_recorder,
         tools=tools,
         telephony=telephony,
         tool_domain=tool_domain,

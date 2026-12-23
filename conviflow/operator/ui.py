@@ -93,6 +93,8 @@ ADMIN_HTML = """<!doctype html>
   <pre id="call-detail-body"></pre>
   <h4>Tool calls</h4>
   <table><thead><tr><th>When</th><th>Tool</th><th>Status</th><th>Detail</th></tr></thead><tbody id="call-tool-calls"></tbody></table>
+  <h4>Transcript</h4>
+  <table><thead><tr><th>When</th><th>Role</th><th>Text</th></tr></thead><tbody id="call-turns"></tbody></table>
   <form id="call-finish-form" hidden>
     <select name="outcome">
       <option value="completed">Completed</option>
@@ -265,6 +267,10 @@ async function showCall(callUuid) {
   const tools = await api('/api/calls/' + encodeURIComponent(callUuid) + '/tool-calls');
   document.getElementById('call-tool-calls').innerHTML = tools.tool_calls
     .map((t) => `<tr><td>${esc(t.created_at)}</td><td>${esc(t.tool)}</td><td>${esc(t.status)}</td><td>${esc(t.detail)}</td></tr>`)
+    .join('');
+  const turns = await api('/api/calls/' + encodeURIComponent(callUuid) + '/turns');
+  document.getElementById('call-turns').innerHTML = turns.turns
+    .map((t) => `<tr><td>${esc(t.created_at)}</td><td>${esc(t.role)}</td><td>${esc(t.text)}</td></tr>`)
     .join('');
 }
 document.getElementById('call-detail-close').addEventListener('click', () => {

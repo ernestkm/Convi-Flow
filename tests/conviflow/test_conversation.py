@@ -148,6 +148,7 @@ def make_session(
     telephony: object | None = None,
     tool_domain: str = "",
     tool_recorder: object | None = None,
+    turn_recorder: object | None = None,
 ) -> CallSession:
     return CallSession(
         config=config or ConversationConfig(),
@@ -160,6 +161,7 @@ def make_session(
         telephony=telephony,  # type: ignore[arg-type]
         tool_domain=tool_domain,
         tool_recorder=tool_recorder,  # type: ignore[arg-type]
+        turn_recorder=turn_recorder,  # type: ignore[arg-type]
     )
 
 
@@ -179,6 +181,10 @@ class FakeRecorder:
         self.started_calls: list[str] = []
         self.finished_calls: list[tuple[str, str]] = []
         self.tool_calls: list[tuple[str, str, str, str]] = []
+        self.turns: list[tuple[str, str, str]] = []
+
+    def turn_recorded(self, call_uuid: str, role: str, text: str) -> None:
+        self.turns.append((call_uuid, role, text))
 
     def started(self, call_uuid: str) -> None:
         self.started_calls.append(call_uuid)
@@ -302,6 +308,22 @@ class CallSessionTests(unittest.TestCase):
         self.assertEqual(media.disconnects, ["disconnect"])
         self.assertEqual(recorder.finished_calls, [(CALL_UUID, "completed")])
         self.assertEqual(esl.hangups, [CALL_UUID])
+
+    def test_turns_are_recorded_for_caller_and_assistant(self) -> None:
+        recorder = FakeRecorder()
+        media = FakeMedia()
+        session = make_session(
+            media,
+            speech=FakeSpeech(transcript="hello there"),
+            llm=FakeLLM(reply="Hi!"),
+            turn_recorder=recorder,
+        )
+        session.handle_audio(LOUD * 1600 * 20)
+        pump(session, lambda: media.played)
+        self.assertEqual(
+            recorder.turns,
+            [(CALL_UUID, "caller", "hello there"), (CALL_UUID, "assistant", "Hi!")],
+        )
 
     def test_barge_in_is_off_by_default(self) -> None:
         media = FakeMedia()

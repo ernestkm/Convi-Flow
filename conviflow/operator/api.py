@@ -245,6 +245,13 @@ class OperatorApp:
                 tool=query.get("tool") or None,
             )
             return 200, {"tool_calls": [asdict(record) for record in records]}
+        if len(rest) == 2 and rest[1] == "turns" and method == "GET":
+            turns = self.calls.list_turns(
+                call_uuid,
+                limit=int(query.get("limit", 100) or 100),
+                offset=int(query.get("offset", 0) or 0),
+            )
+            return 200, {"turns": [asdict(turn) for turn in turns]}
         if len(rest) == 2 and rest[1] == "finish" and method == "POST":
             return 200, asdict(
                 self.calls.finish(

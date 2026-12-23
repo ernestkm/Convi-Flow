@@ -82,6 +82,18 @@ class CallStoreTests(unittest.TestCase):
         self.assertEqual(record.hangup_cause, "NORMAL_CLEARING")
         recorder.finished(CALL_A)  # already finished is tolerated
 
+    def test_recorder_records_turns(self) -> None:
+        from conviflow.operator.calls import CallStoreRecorder
+
+        store = make_store()
+        recorder = CallStoreRecorder(store, agent_slug="reception")
+        recorder.turn_recorded(CALL_A, role="caller", text="Hi there")
+        recorder.turn_recorded(CALL_A, role="assistant", text="Hello!")
+        recorder.turn_recorded("not-a-uuid", role="caller", text="ignored")
+        self.assertEqual(
+            [turn.text for turn in store.list_turns(CALL_A)], ["Hi there", "Hello!"]
+        )
+
     def test_recorder_is_safe_across_threads(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
@@ -129,6 +141,27 @@ class CallStoreTests(unittest.TestCase):
             [second.id],
         )
         self.assertEqual(store.tool_call_summary(), {"error": 1, "ok": 1})
+
+    def test_turns_are_recorded_listed_and_bounded(self) -> None:
+        store = make_store()
+        caller = store.record_turn(CALL_A, role="caller", text="What are your hours?")
+        reply = store.record_turn(CALL_A, role="assistant", text="We open at nine.")
+        store.record_turn(CALL_B, role="caller", text="Other call")
+        self.assertGreater(reply.id, caller.id)
+        turns = store.list_turns(CALL_A)
+        self.assertEqual([turn.role for turn in turns], ["caller", "assistant"])
+        self.assertEqual(turns[0].text, "What are your hours?")
+        self.assertEqual([turn.id for turn in store.list_turns(CALL_A, limit=1)], [caller.id])
+        self.assertEqual(store.list_turns(CALL_B)[0].text, "Other call")
+        long = store.record_turn(CALL_A, role="assistant", text="x" * 5000)
+        self.assertEqual(len(long.text), 2000)
+        for bad in (
+            lambda: store.record_turn("not-a-uuid", role="caller", text="hi"),
+            lambda: store.record_turn(CALL_A, role="robot", text="hi"),
+            lambda: store.record_turn(CALL_A, role="caller", text="  "),
+        ):
+            with self.assertRaises(ConfigError):
+                bad()
 
     def test_tool_call_validation_and_bounded_detail(self) -> None:
         store = make_store()

@@ -22,6 +22,8 @@ TOOL_STATUSES = frozenset({"ok", "error"})
 MAX_PAGE_SIZE = 500
 MAX_TOOL_NAME_LENGTH = 128
 MAX_TOOL_DETAIL_LENGTH = 500
+MAX_TURN_TEXT_LENGTH = 2000
+TURN_ROLES = frozenset({"caller", "assistant", "system"})
 
 LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +52,14 @@ CREATE TABLE IF NOT EXISTS tool_calls (
 );
 CREATE INDEX IF NOT EXISTS tool_calls_call ON tool_calls (call_uuid, id DESC);
 CREATE INDEX IF NOT EXISTS tool_calls_created ON tool_calls (created_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS call_turns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    call_uuid TEXT NOT NULL,
+    role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_turns_call ON call_turns (call_uuid, id);
 """
 
 
@@ -74,6 +84,15 @@ class ToolCallRecord:
     tool: str
     status: str
     detail: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class CallTurn:
+    id: int
+    call_uuid: str
+    role: str
+    text: str
     created_at: str
 
 
@@ -321,6 +340,53 @@ class CallStore:
             ).fetchall()
         return {row["status"]: row["total"] for row in rows}
 
+    @staticmethod
+    def _row_to_turn(row: sqlite3.Row) -> CallTurn:
+        return CallTurn(
+            id=row["id"],
+            call_uuid=row["call_uuid"],
+            role=row["role"],
+            text=row["text"],
+            created_at=row["created_at"],
+        )
+
+    def record_turn(self, call_uuid: str, *, role: str, text: str) -> CallTurn:
+        """Persist one bounded conversation turn for operator review."""
+        call_uuid = _canonical_uuid(call_uuid)
+        if role not in TURN_ROLES:
+            raise ConfigError(f"role must be one of {', '.join(sorted(TURN_ROLES))}")
+        if not isinstance(text, str) or not text.strip():
+            raise ConfigError("Turn text must not be empty")
+        bounded = text.strip()[:MAX_TURN_TEXT_LENGTH]
+        with self._lock:
+            cursor = self._db.execute(
+                "INSERT INTO call_turns (call_uuid, role, text, created_at) VALUES (?, ?, ?, ?)",
+                (call_uuid, role, bounded, _now()),
+            )
+            self._db.commit()
+            row = self._db.execute(
+                "SELECT * FROM call_turns WHERE id = ?", (cursor.lastrowid,)
+            ).fetchone()
+        return self._row_to_turn(row)
+
+    def list_turns(
+        self,
+        call_uuid: str,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[CallTurn]:
+        call_uuid = _canonical_uuid(call_uuid)
+        limit = max(1, min(int(limit), MAX_PAGE_SIZE))
+        offset = max(0, int(offset))
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM call_turns WHERE call_uuid = ? "
+                "ORDER BY id LIMIT ? OFFSET ?",
+                (call_uuid, limit, offset),
+            ).fetchall()
+        return [self._row_to_turn(row) for row in rows]
+
 
 class CallStoreRecorder:
     """CallRecorder adapter that persists lifecycle events in a CallStore."""
@@ -363,12 +429,20 @@ class CallStoreRecorder:
             except (ConfigError, sqlite3.Error) as exc:
                 LOGGER.warning("Could not record tool call for %s: %s", call_uuid, exc)
 
+    def turn_recorded(self, call_uuid: str, role: str, text: str) -> None:
+        with self._lock:
+            try:
+                self.store.record_turn(call_uuid, role=role, text=text)
+            except (ConfigError, sqlite3.Error) as exc:
+                LOGGER.warning("Could not record turn for %s: %s", call_uuid, exc)
+
 
 __all__ = [
     "ACTIVE",
     "CallRecord",
     "CallStore",
     "CallStoreRecorder",
+    "CallTurn",
     "FINAL_OUTCOMES",
     "ToolCallRecord",
 ]

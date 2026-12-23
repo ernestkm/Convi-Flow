@@ -252,6 +252,7 @@ class ConviFlowService:
                 media,
                 call_recorder=recorder,
                 tool_recorder=recorder,
+                turn_recorder=recorder,
                 tools=tools,
                 telephony=telephony,
                 tool_domain=self.settings.freeswitch.domain,
