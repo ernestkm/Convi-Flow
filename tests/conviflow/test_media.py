@@ -523,7 +523,7 @@ class ESLConfigTests(unittest.TestCase):
             f'conviflow {{"callUuid":"{CALL_UUID}"}} true true 16000',
             commands,
         )
-        self.assertIn(f"uuid_audio_fork {CALL_UUID} stop", commands)
+        self.assertIn(f"uuid_audio_fork {CALL_UUID} stop conviflow", commands)
 
     def test_hangup_tolerates_already_cleared_channel(self) -> None:
         replies = [
@@ -659,6 +659,20 @@ class ESLConfigTests(unittest.TestCase):
                     with self.assertRaisesRegex(CallControlError, "DTMF"):
                         client.send_dtmf(CALL_UUID, digits)
         self.assertIn(f"api uuid_send_dtmf {CALL_UUID} 12#w", b"".join(fake.sent).decode())
+
+    def test_stop_audio_fork_uses_the_configured_bug_name(self) -> None:
+        fake = FakeSocket(b"+OK accepted\r\n\r\n+OK\r\n\r\n+OK\r\n\r\n")
+        with patch.dict(os.environ, {"UNITTEST_ESL_PASSWORD": "unit-test-key"}):
+            client = ESLClient(
+                replace(self.config, bug_name="custombug"),
+                socket_factory=lambda _address, _timeout: fake,
+            )
+            client.connect()
+            client.stop_audio_fork(CALL_UUID)
+        self.assertIn(
+            f"api uuid_audio_fork {CALL_UUID} stop custombug",
+            b"".join(fake.sent).decode(),
+        )
 
     def test_extension_status_propagates_api_errors(self) -> None:
         replies = [

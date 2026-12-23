@@ -333,7 +333,13 @@ class ESLClient:
         self._require_ok(self.api(f"uuid_audio_fork {arguments}"))
 
     def stop_audio_fork(self, call_uuid: str) -> None:
-        self._require_ok(self.api(f"uuid_audio_fork {_require_call_uuid(call_uuid)} stop"))
+        # The bug name is required: mod_audio_fork otherwise looks for its
+        # default "audio_fork" bug and leaves a custom-named fork attached.
+        self._require_ok(
+            self.api(
+                f"uuid_audio_fork {_require_call_uuid(call_uuid)} stop {self.config.bug_name}"
+            )
+        )
 
     def close(self) -> None:
         if self.sock is None:
