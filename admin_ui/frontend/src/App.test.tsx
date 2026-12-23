@@ -469,7 +469,8 @@ describe('App routing', () => {
             screen.getByRole('checkbox', { name: /Require the destination/ })
         );
         await userEvent.click(screen.getByRole('checkbox', { name: /voicemail/ }));
-        await userEvent.type(screen.getByLabelText('Voicemail extension'), '1001');
+        await userEvent.type(screen.getByLabelText('Voicemail extension'), '*991001');
+        await userEvent.type(screen.getByLabelText('Voicemail mailbox'), '1001');
         await userEvent.type(screen.getByLabelText('Voicemail dialplan'), 'XML');
         await userEvent.type(
             screen.getByLabelText('Voicemail context'),
@@ -495,7 +496,8 @@ describe('App routing', () => {
                             require_registered: true,
                         },
                         voicemail: {
-                            extension: '1001',
+                            extension: '*991001',
+                            mailbox: '1001',
                             dialplan: 'XML',
                             context: 'pbx.example.test',
                         },

@@ -23,6 +23,7 @@ interface AgentForm {
     hangupEnabled: boolean;
     voicemailEnabled: boolean;
     voicemailExtension: string;
+    voicemailMailbox: string;
     voicemailDialplan: string;
     voicemailContext: string;
     sendDtmfEnabled: boolean;
@@ -47,6 +48,7 @@ const EMPTY_FORM: AgentForm = {
     hangupEnabled: false,
     voicemailEnabled: false,
     voicemailExtension: '',
+    voicemailMailbox: '',
     voicemailDialplan: '',
     voicemailContext: '',
     sendDtmfEnabled: false,
@@ -75,12 +77,14 @@ function policyFromForm(form: AgentForm): ToolsPolicy {
     if (form.hangupEnabled) policy.hangup = {};
     if (form.voicemailEnabled) {
         const extension = form.voicemailExtension.trim();
+        const mailbox = form.voicemailMailbox.trim();
         const dialplan = form.voicemailDialplan.trim();
         const context = form.voicemailContext.trim();
         if (!extension) throw new Error('voicemail needs an extension');
         if (context && !dialplan) throw new Error('voicemail context needs a dialplan');
         policy.voicemail = {
             extension,
+            ...(mailbox ? { mailbox } : {}),
             ...(dialplan ? { dialplan } : {}),
             ...(context ? { context } : {}),
         };
@@ -120,6 +124,7 @@ function formFromAgent(agent: Agent): AgentForm {
     };
     const voicemail = (policy.voicemail ?? {}) as {
         extension?: string;
+        mailbox?: string;
         dialplan?: string;
         context?: string;
     };
@@ -143,6 +148,7 @@ function formFromAgent(agent: Agent): AgentForm {
         hangupEnabled: 'hangup' in policy,
         voicemailEnabled: 'voicemail' in policy,
         voicemailExtension: voicemail.extension ?? '',
+        voicemailMailbox: voicemail.mailbox ?? '',
         voicemailDialplan: voicemail.dialplan ?? '',
         voicemailContext: voicemail.context ?? '',
         sendDtmfEnabled: 'send_dtmf' in policy,
@@ -567,6 +573,18 @@ export default function AgentsPage() {
                                                 value={form.voicemailExtension}
                                                 onChange={(event) =>
                                                     update('voicemailExtension', event.target.value)
+                                                }
+                                                placeholder="*991001"
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                        <label className="text-xs text-muted-foreground">
+                                            Mailbox
+                                            <input
+                                                aria-label="Voicemail mailbox"
+                                                value={form.voicemailMailbox}
+                                                onChange={(event) =>
+                                                    update('voicemailMailbox', event.target.value)
                                                 }
                                                 placeholder="1001"
                                                 className={inputClass}

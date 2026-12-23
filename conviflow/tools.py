@@ -90,7 +90,7 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             "properties": {
                 "extension": {
                     "type": "string",
-                    "description": "Optional; must match the configured voicemail extension.",
+                    "description": "Optional; must match the configured voicemail extension or mailbox.",
                 }
             },
             "additionalProperties": False,
@@ -209,7 +209,7 @@ def _validate_transfer_options(options: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
-    unknown = sorted(set(options) - {"extension", "dialplan", "context"})
+    unknown = sorted(set(options) - {"extension", "mailbox", "dialplan", "context"})
     if unknown:
         raise ConfigError(f"Unknown voicemail option: {unknown[0]}")
     if "extension" not in options:
@@ -217,6 +217,9 @@ def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
     extension = _validate_token(
         options["extension"], DESTINATION_PATTERN, "voicemail extension"
     )
+    mailbox = options.get("mailbox")
+    if mailbox is not None:
+        mailbox = _validate_token(mailbox, DESTINATION_PATTERN, "voicemail mailbox")
     dialplan = options.get("dialplan")
     if dialplan is not None:
         dialplan = _validate_token(dialplan, CONTEXT_PATTERN, "voicemail dialplan")
@@ -226,6 +229,8 @@ def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
     if context is not None and dialplan is None:
         raise ConfigError("voicemail context requires a dialplan")
     normalized: dict[str, Any] = {"extension": extension}
+    if mailbox is not None:
+        normalized["mailbox"] = mailbox
     if dialplan is not None:
         normalized["dialplan"] = dialplan
     if context is not None:
@@ -456,7 +461,10 @@ class ToolRegistry:
             raise ToolError(f"Unknown voicemail argument: {unknown[0]}")
         policy = self.policy[VOICEMAIL_TOOL]
         requested = arguments.get("extension")
-        if requested is not None and requested != policy["extension"]:
+        allowed = {policy["extension"]}
+        if policy.get("mailbox"):
+            allowed.add(policy["mailbox"])
+        if requested is not None and requested not in allowed:
             raise ToolError(
                 f"Voicemail extension {requested!r} is not allowed by this Agent's policy"
             )

@@ -6,10 +6,12 @@
 
 - The `voicemail` telephony tool transfers the call to a PBX voicemail
   destination:
-  `{"voicemail": {"extension": "*991001", "dialplan": "XML", "context": "hpbx01.hostedservices.cloud"}}`.
+  `{"voicemail": {"extension": "*991001", "mailbox": "1001", "dialplan": "XML", "context": "hpbx01.hostedservices.cloud"}}`.
   FusionPBX's `*99<extension>` feature code goes straight to that mailbox
   instead of ringing the phone first; dialing the bare extension rings it until
-  the no-answer timeout. `dialplan` and `context` are optional; when omitted,
+  the no-answer timeout. The model may pass either the feature-code destination
+  or the mailbox as its optional `extension` argument; both must match the
+  policy. `dialplan` and `context` are optional; when omitted,
   the channel's current dialplan context is used. The tool is policy-gated per
   Agent and is not enabled anywhere by default.
 - `mod_voicemail` is installed and loaded on the target host (persisted in
