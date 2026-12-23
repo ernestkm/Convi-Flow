@@ -537,7 +537,9 @@ class AdminAgentEndpointTests(unittest.TestCase):
         status, payload = self.request("GET", "/admin/tools")
         self.assertEqual(status, 200)
         names = [tool["name"] for tool in payload["tools"]]
-        self.assertEqual(names, ["transfer", "extension_status", "voicemail"])
+        self.assertEqual(
+            names, ["transfer", "extension_status", "voicemail", "http_lookup"]
+        )
         self.assertIn("parameters", payload["tools"][0])
 
     def test_agent_endpoints_require_credentials(self) -> None:

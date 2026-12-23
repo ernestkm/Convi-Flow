@@ -10,19 +10,30 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from string import Formatter
 from typing import Any, Mapping, Protocol
+from urllib.parse import quote, urlparse
 
-from .errors import ConfigError, ToolError
+from .errors import ConfigError, ProviderError, ToolError
 from .freeswitch.esl import CONTEXT_PATTERN, DESTINATION_PATTERN, ExtensionStatus
+from .http import HttpClient, UrllibHttpClient
 
 TRANSFER_TOOL = "transfer"
 EXTENSION_STATUS_TOOL = "extension_status"
 VOICEMAIL_TOOL = "voicemail"
+HTTP_LOOKUP_TOOL = "http_lookup"
 MAX_TRANSFER_DESTINATIONS = 64
 MAX_VOICEMAIL_MAILBOXES = 64
+MAX_HTTP_ENDPOINTS = 16
+MAX_HTTP_PARAMS = 16
+MAX_HTTP_PARAM_LENGTH = 256
+MAX_HTTP_LOOKUP_BYTES = 64 * 1024
+MAX_HTTP_LOOKUP_BODY_CHARS = 4000
+DEFAULT_HTTP_TIMEOUT_SEC = 5.0
 TRANSFER_MODES = ("selected", "any")
 TRANSFER_LEGS = ("aleg", "bleg", "both")
 DEFAULT_VOICEMAIL_PROFILE = "default"
+ENDPOINT_NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,31}")
 
 
 @dataclass(frozen=True)
@@ -81,6 +92,26 @@ TOOL_DEFINITIONS: dict[str, ToolDefinition] = {
             "additionalProperties": False,
         },
     ),
+    HTTP_LOOKUP_TOOL: ToolDefinition(
+        name=HTTP_LOOKUP_TOOL,
+        description="Look up data from an operator-approved HTTP endpoint.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string",
+                    "description": "Named endpoint from the Agent's tools policy.",
+                },
+                "params": {
+                    "type": "object",
+                    "description": "Values for the endpoint URL placeholders.",
+                    "additionalProperties": {"type": "string"},
+                },
+            },
+            "required": ["endpoint"],
+            "additionalProperties": False,
+        },
+    ),
 }
 
 
@@ -118,6 +149,7 @@ class ToolContext:
     esl: TelephonyTools
     call_uuid: str
     domain: str
+    http: HttpClient | None = None
 
 
 def _validate_token(value: Any, pattern: re.Pattern[str], name: str) -> str:
@@ -177,6 +209,68 @@ def _validate_voicemail_options(options: dict[str, Any]) -> dict[str, Any]:
     return {"mode": mode, "mailboxes": mailboxes, "profile": profile}
 
 
+def _template_fields(template: str) -> list[str]:
+    fields: list[str] = []
+    for _literal, field_name, format_spec, conversion in Formatter().parse(template):
+        if field_name is None:
+            continue
+        if format_spec or conversion:
+            raise ConfigError("http_lookup endpoint placeholders cannot have formats")
+        if ENDPOINT_NAME_PATTERN.fullmatch(field_name) is None:
+            raise ConfigError("http_lookup placeholder names must be lowercase tokens")
+        fields.append(field_name)
+    if len(fields) > MAX_HTTP_PARAMS:
+        raise ConfigError(
+            f"http_lookup endpoint URLs may contain at most {MAX_HTTP_PARAMS} placeholders"
+        )
+    if len(set(fields)) != len(fields):
+        raise ConfigError("http_lookup endpoint URLs cannot repeat a placeholder")
+    return fields
+
+
+def _validate_http_endpoint(template: Any) -> str:
+    if not isinstance(template, str) or not template:
+        raise ConfigError("http_lookup endpoint URLs must be non-empty strings")
+    parsed = urlparse(template)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ConfigError("http_lookup endpoint URLs must be absolute http(s) URLs")
+    if parsed.username or parsed.password:
+        raise ConfigError("http_lookup endpoint URLs must not embed credentials")
+    if parsed.fragment:
+        raise ConfigError("http_lookup endpoint URLs must not contain fragments")
+    try:
+        _template_fields(template)
+    except ValueError as exc:
+        raise ConfigError("http_lookup endpoint URL has invalid braces") from exc
+    return template
+
+
+def _validate_http_lookup_options(options: dict[str, Any]) -> dict[str, Any]:
+    unknown = sorted(set(options) - {"endpoints", "timeout_sec"})
+    if unknown:
+        raise ConfigError(f"Unknown http_lookup option: {unknown[0]}")
+    endpoints = options.get("endpoints")
+    if not isinstance(endpoints, dict) or not endpoints:
+        raise ConfigError("http_lookup endpoints must be a non-empty object")
+    if len(endpoints) > MAX_HTTP_ENDPOINTS:
+        raise ConfigError(
+            f"http_lookup endpoints must contain at most {MAX_HTTP_ENDPOINTS} entries"
+        )
+    normalized: dict[str, str] = {}
+    for name, template in endpoints.items():
+        if not isinstance(name, str) or ENDPOINT_NAME_PATTERN.fullmatch(name) is None:
+            raise ConfigError("http_lookup endpoint names must be lowercase tokens")
+        normalized[name] = _validate_http_endpoint(template)
+    timeout = options.get("timeout_sec", DEFAULT_HTTP_TIMEOUT_SEC)
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not 0.5 <= float(timeout) <= 30.0
+    ):
+        raise ConfigError("http_lookup timeout_sec must be between 0.5 and 30")
+    return {"endpoints": normalized, "timeout_sec": float(timeout)}
+
+
 def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]:
     if name == TRANSFER_TOOL:
         return _validate_transfer_options(options)
@@ -186,6 +280,8 @@ def _validate_tool_options(name: str, options: dict[str, Any]) -> dict[str, Any]
         return {}
     if name == VOICEMAIL_TOOL:
         return _validate_voicemail_options(options)
+    if name == HTTP_LOOKUP_TOOL:
+        return _validate_http_lookup_options(options)
     raise ConfigError(f"Unknown tool {name!r} in tools policy")
 
 
@@ -241,6 +337,8 @@ class ToolRegistry:
             return self._execute_extension_status(arguments, context)
         if name == VOICEMAIL_TOOL:
             return self._execute_voicemail(arguments, context)
+        if name == HTTP_LOOKUP_TOOL:
+            return self._execute_http_lookup(arguments, context)
         raise ToolError(f"Unknown tool {name!r}")
 
     def _execute_transfer(
@@ -333,9 +431,81 @@ class ToolRegistry:
             "mailbox": mailbox,
         }
 
+    def _execute_http_lookup(
+        self, arguments: Mapping[str, Any], context: ToolContext
+    ) -> dict[str, Any]:
+        unknown = sorted(set(arguments) - {"endpoint", "params"})
+        if unknown:
+            raise ToolError(f"Unknown http_lookup argument: {unknown[0]}")
+        policy = self.policy[HTTP_LOOKUP_TOOL]
+        endpoint = arguments.get("endpoint")
+        if not isinstance(endpoint, str) or endpoint not in policy["endpoints"]:
+            raise ToolError(
+                f"HTTP endpoint {endpoint!r} is not allowed by this Agent's policy"
+            )
+        raw_params = arguments.get("params", {})
+        if not isinstance(raw_params, Mapping):
+            raise ToolError("http_lookup params must be an object")
+        if len(raw_params) > MAX_HTTP_PARAMS:
+            raise ToolError(
+                f"http_lookup params may contain at most {MAX_HTTP_PARAMS} entries"
+            )
+        params: dict[str, str] = {}
+        for name, value in raw_params.items():
+            if not isinstance(name, str) or ENDPOINT_NAME_PATTERN.fullmatch(name) is None:
+                raise ToolError("http_lookup param names must be lowercase tokens")
+            if (
+                not isinstance(value, str)
+                or len(value) > MAX_HTTP_PARAM_LENGTH
+                or "\r" in value
+                or "\n" in value
+            ):
+                raise ToolError(
+                    f"http_lookup param {name} must be a single-line string of at "
+                    f"most {MAX_HTTP_PARAM_LENGTH} characters"
+                )
+            params[name] = value
+        url = self._render_endpoint(policy["endpoints"][endpoint], params)
+        client = context.http or UrllibHttpClient(
+            max_response_bytes=MAX_HTTP_LOOKUP_BYTES, allow_redirects=False
+        )
+        try:
+            response = client.request(
+                "GET",
+                url,
+                headers={"Accept": "application/json, text/plain"},
+                timeout=policy["timeout_sec"],
+            )
+        except ProviderError as exc:
+            raise ToolError(str(exc)) from exc
+        body = response.body.decode("utf-8", "replace")[:MAX_HTTP_LOOKUP_BODY_CHARS]
+        return {
+            "tool": HTTP_LOOKUP_TOOL,
+            "status": "ok" if 200 <= response.status < 300 else "error",
+            "http_status": response.status,
+            "body": body,
+        }
+
+    @staticmethod
+    def _render_endpoint(template: str, params: Mapping[str, str]) -> str:
+        fields = _template_fields(template)
+        missing = [name for name in fields if name not in params]
+        if missing:
+            raise ToolError(f"missing http_lookup parameter: {missing[0]}")
+        extra = sorted(set(params) - set(fields))
+        if extra:
+            raise ToolError(f"Unknown http_lookup parameter: {extra[0]}")
+        output: list[str] = []
+        for literal, field_name, _format_spec, _conversion in Formatter().parse(template):
+            output.append(literal)
+            if field_name is not None:
+                output.append(quote(params[field_name], safe=""))
+        return "".join(output)
+
 
 __all__ = [
     "EXTENSION_STATUS_TOOL",
+    "HTTP_LOOKUP_TOOL",
     "TOOL_DEFINITIONS",
     "TRANSFER_TOOL",
     "VOICEMAIL_TOOL",

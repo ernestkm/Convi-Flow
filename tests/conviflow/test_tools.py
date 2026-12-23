@@ -5,16 +5,20 @@ from __future__ import annotations
 
 import unittest
 
-from conviflow.errors import ConfigError, ToolError
+from conviflow.errors import ConfigError, ProviderError, ToolError
 from conviflow.freeswitch.esl import ExtensionStatus
+from conviflow.http import HttpResponse
 from conviflow.tools import (
     EXTENSION_STATUS_TOOL,
+    HTTP_LOOKUP_TOOL,
     TRANSFER_TOOL,
     VOICEMAIL_TOOL,
     ToolContext,
     ToolRegistry,
     validate_tools_policy,
 )
+
+from .fakes import FakeHttpClient
 
 CALL_UUID = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
 DOMAIN = "pbx.example.test"
@@ -140,6 +144,50 @@ class ToolsPolicyTests(unittest.TestCase):
             ),
             {"voicemail": {"mode": "selected", "mailboxes": ["1001"], "profile": "default"}},
         )
+
+    def test_http_lookup_policy_normalizes(self) -> None:
+        self.assertEqual(
+            validate_tools_policy(
+                {
+                    "http_lookup": {
+                        "endpoints": {
+                            "order_status": "https://api.example.test/orders/{order_id}"
+                        }
+                    }
+                }
+            ),
+            {
+                "http_lookup": {
+                    "endpoints": {
+                        "order_status": "https://api.example.test/orders/{order_id}"
+                    },
+                    "timeout_sec": 5.0,
+                }
+            },
+        )
+
+    def test_http_lookup_policy_rejects_invalid_options(self) -> None:
+        cases = [
+            ({}, "endpoints"),
+            ({"endpoints": {}}, "endpoints"),
+            ({"endpoints": ["https://api.example.test"]}, "endpoints"),
+            ({"endpoints": {"Order-Status": "https://api.example.test"}}, "names"),
+            ({"endpoints": {"lookup": "relative/{id}"}}, "absolute"),
+            ({"endpoints": {"lookup": "ftp://api.example.test/{id}"}}, "absolute"),
+            ({"endpoints": {"lookup": "https://user:pass@api.example.test/{id}"}}, "credentials"),
+            ({"endpoints": {"lookup": "https://api.example.test/{id}#frag"}}, "fragments"),
+            ({"endpoints": {"lookup": "https://api.example.test/{Order Id}"}}, "placeholder"),
+            ({"endpoints": {"lookup": "https://api.example.test/{id}/{id}"}}, "repeat"),
+            ({"endpoints": {"lookup": "https://api.example.test/{id:03d}"}}, "formats"),
+            ({"endpoints": {"lookup": "https://api.example.test/{id"}}, "braces"),
+            ({"endpoints": {"lookup": "https://api.example.test"}, "timeout_sec": 0}, "timeout"),
+            ({"endpoints": {"lookup": "https://api.example.test"}, "timeout_sec": "fast"}, "timeout"),
+            ({"endpoints": {"lookup": "https://api.example.test"}, "prefix": "x"}, "Unknown http_lookup option"),
+        ]
+        for options, message in cases:
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(ConfigError, message):
+                    validate_tools_policy({"http_lookup": options})
 
     def test_voicemail_policy_rejects_invalid_options(self) -> None:
         cases = [
@@ -297,6 +345,104 @@ class ToolRegistryTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 with self.assertRaisesRegex(ToolError, message):
                     registry.execute("voicemail", arguments, context(FakeTelephony()))
+
+    def http_context(self, http: FakeHttpClient) -> ToolContext:
+        return ToolContext(
+            esl=FakeTelephony(), call_uuid=CALL_UUID, domain=DOMAIN, http=http
+        )
+
+    def test_http_lookup_renders_the_template_and_returns_the_body(self) -> None:
+        http = FakeHttpClient(
+            [HttpResponse(200, {"content-type": "application/json"}, b'{"status":"shipped"}')]
+        )
+        registry = ToolRegistry(
+            {
+                HTTP_LOOKUP_TOOL: {
+                    "endpoints": {
+                        "order_status": "https://api.example.test/orders/{order_id}?q={query}"
+                    },
+                    "timeout_sec": 2.5,
+                }
+            }
+        )
+        result = registry.execute(
+            "http_lookup",
+            {
+                "endpoint": "order_status",
+                "params": {"order_id": "A 1/2", "query": "late"},
+            },
+            self.http_context(http),
+        )
+
+        self.assertEqual(
+            http.calls[0]["url"],
+            "https://api.example.test/orders/A%201%2F2?q=late",
+        )
+        self.assertEqual(http.calls[0]["method"], "GET")
+        self.assertEqual(http.calls[0]["timeout"], 2.5)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["http_status"], 200)
+        self.assertEqual(result["body"], '{"status":"shipped"}')
+
+    def test_http_lookup_reports_http_and_transport_failures(self) -> None:
+        registry = ToolRegistry(
+            {HTTP_LOOKUP_TOOL: {"endpoints": {"lookup": "https://api.example.test/items"}}}
+        )
+        http = FakeHttpClient(
+            [
+                HttpResponse(404, {}, b"missing"),
+                ProviderError("Upstream request failed"),
+            ]
+        )
+        not_found = registry.execute(
+            "http_lookup", {"endpoint": "lookup"}, self.http_context(http)
+        )
+        self.assertEqual(not_found["status"], "error")
+        self.assertEqual(not_found["http_status"], 404)
+        with self.assertRaisesRegex(ToolError, "Upstream request failed"):
+            registry.execute("http_lookup", {"endpoint": "lookup"}, self.http_context(http))
+
+    def test_http_lookup_bounds_and_validates_arguments(self) -> None:
+        registry = ToolRegistry(
+            {HTTP_LOOKUP_TOOL: {"endpoints": {"lookup": "https://api.example.test/{item}"}}}
+        )
+        http = FakeHttpClient([HttpResponse(200, {}, b"x" * 9000)])
+        with self.assertRaisesRegex(ToolError, "not allowed"):
+            registry.execute(
+                "http_lookup", {"endpoint": "missing"}, self.http_context(http)
+            )
+        with self.assertRaisesRegex(ToolError, "missing http_lookup parameter"):
+            registry.execute("http_lookup", {"endpoint": "lookup"}, self.http_context(http))
+        with self.assertRaisesRegex(ToolError, "Unknown http_lookup parameter"):
+            registry.execute(
+                "http_lookup",
+                {"endpoint": "lookup", "params": {"item": "1", "extra": "2"}},
+                self.http_context(http),
+            )
+        with self.assertRaisesRegex(ToolError, "single-line"):
+            registry.execute(
+                "http_lookup",
+                {"endpoint": "lookup", "params": {"item": "1\r\napi status"}},
+                self.http_context(http),
+            )
+        with self.assertRaisesRegex(ToolError, "at most"):
+            registry.execute(
+                "http_lookup",
+                {"endpoint": "lookup", "params": {"item": "x" * 257}},
+                self.http_context(http),
+            )
+        with self.assertRaisesRegex(ToolError, "Unknown http_lookup argument"):
+            registry.execute(
+                "http_lookup",
+                {"endpoint": "lookup", "url": "https://elsewhere.invalid"},
+                self.http_context(http),
+            )
+        result = registry.execute(
+            "http_lookup",
+            {"endpoint": "lookup", "params": {"item": "1"}},
+            self.http_context(http),
+        )
+        self.assertEqual(len(result["body"]), 4000)
 
     def test_esl_errors_propagate(self) -> None:
         telephony = FakeTelephony(error=ToolError("FreeSWITCH failed"))

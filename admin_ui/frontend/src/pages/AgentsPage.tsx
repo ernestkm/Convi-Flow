@@ -23,6 +23,9 @@ interface AgentForm {
     voicemailMode: Mode;
     voicemailMailboxes: string;
     voicemailProfile: string;
+    httpLookupEnabled: boolean;
+    httpLookupEndpoints: string;
+    httpLookupTimeout: string;
 }
 
 const EMPTY_FORM: AgentForm = {
@@ -41,6 +44,9 @@ const EMPTY_FORM: AgentForm = {
     voicemailMode: 'selected',
     voicemailMailboxes: '',
     voicemailProfile: 'default',
+    httpLookupEnabled: false,
+    httpLookupEndpoints: '',
+    httpLookupTimeout: '5',
 };
 
 function splitList(value: string): string[] {
@@ -66,6 +72,28 @@ function policyFromForm(form: AgentForm): ToolsPolicy {
             profile: form.voicemailProfile.trim() || 'default',
         };
     }
+    if (form.httpLookupEnabled) {
+        const endpoints: Record<string, string> = {};
+        for (const line of form.httpLookupEndpoints
+            .split('\n')
+            .map((item) => item.trim())
+            .filter(Boolean)) {
+            const separator = line.indexOf('=');
+            const name = separator > 0 ? line.slice(0, separator).trim() : '';
+            const url = separator > 0 ? line.slice(separator + 1).trim() : '';
+            if (!name || !url) {
+                throw new Error(`Invalid HTTP endpoint line: ${line}`);
+            }
+            endpoints[name] = url;
+        }
+        if (Object.keys(endpoints).length === 0) {
+            throw new Error('http_lookup needs at least one name=url endpoint');
+        }
+        policy.http_lookup = {
+            endpoints,
+            timeout_sec: Number(form.httpLookupTimeout) || 5,
+        };
+    }
     return policy;
 }
 
@@ -79,6 +107,10 @@ function formFromAgent(agent: Agent): AgentForm {
         mode?: Mode;
         mailboxes?: string[];
         profile?: string;
+    };
+    const httpLookup = (policy.http_lookup ?? {}) as {
+        endpoints?: Record<string, string>;
+        timeout_sec?: number;
     };
     return {
         slug: agent.slug,
@@ -96,6 +128,11 @@ function formFromAgent(agent: Agent): AgentForm {
         voicemailMode: voicemail.mode ?? 'selected',
         voicemailMailboxes: (voicemail.mailboxes ?? []).join(', '),
         voicemailProfile: voicemail.profile ?? 'default',
+        httpLookupEnabled: 'http_lookup' in policy,
+        httpLookupEndpoints: Object.entries(httpLookup.endpoints ?? {})
+            .map(([name, url]) => `${name}=${url}`)
+            .join('\n'),
+        httpLookupTimeout: String(httpLookup.timeout_sec ?? 5),
     };
 }
 
@@ -512,6 +549,48 @@ export default function AgentsPage() {
                                                 value={form.voicemailProfile}
                                                 onChange={(event) =>
                                                     update('voicemailProfile', event.target.value)
+                                                }
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                    </div>
+                                ) : null}
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="flex items-center gap-2 text-sm text-foreground">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.httpLookupEnabled}
+                                        onChange={(event) =>
+                                            update('httpLookupEnabled', event.target.checked)
+                                        }
+                                        className="h-4 w-4 rounded border-border"
+                                    />
+                                    http_lookup {toolNames.has('http_lookup') ? '' : '(unavailable)'}
+                                </label>
+                                {form.httpLookupEnabled ? (
+                                    <div className="ml-6 grid gap-2 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                                        <label className="text-xs text-muted-foreground">
+                                            Endpoints (name=url per line)
+                                            <textarea
+                                                aria-label="HTTP endpoints"
+                                                value={form.httpLookupEndpoints}
+                                                onChange={(event) =>
+                                                    update('httpLookupEndpoints', event.target.value)
+                                                }
+                                                rows={3}
+                                                placeholder={'order_status=https://api.example.com/orders/{order_id}'}
+                                                className={inputClass}
+                                            />
+                                        </label>
+                                        <label className="text-xs text-muted-foreground">
+                                            Timeout (seconds)
+                                            <input
+                                                aria-label="HTTP timeout"
+                                                value={form.httpLookupTimeout}
+                                                onChange={(event) =>
+                                                    update('httpLookupTimeout', event.target.value)
                                                 }
                                                 className={inputClass}
                                             />

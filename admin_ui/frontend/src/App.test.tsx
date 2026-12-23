@@ -395,6 +395,7 @@ describe('App routing', () => {
                         tools: [
                             { name: 'transfer', description: 'Transfer.', parameters: {} },
                             { name: 'extension_status', description: 'Status.', parameters: {} },
+                            { name: 'http_lookup', description: 'Lookup.', parameters: {} },
                         ],
                     });
                 }
@@ -432,6 +433,11 @@ describe('App routing', () => {
         await userEvent.type(screen.getByLabelText('Greeting'), 'Sales here.');
         await userEvent.click(screen.getByRole('checkbox', { name: /transfer/ }));
         await userEvent.type(screen.getByLabelText('Transfer destinations'), '1001, 1002');
+        await userEvent.click(screen.getByRole('checkbox', { name: /http_lookup/ }));
+        await userEvent.click(screen.getByLabelText('HTTP endpoints'));
+        await userEvent.paste('order_status=https://api.example.test/orders/{order_id}');
+        await userEvent.clear(screen.getByLabelText('HTTP timeout'));
+        await userEvent.type(screen.getByLabelText('HTTP timeout'), '2');
         await userEvent.click(screen.getByRole('button', { name: 'Create Agent' }));
         await waitFor(() =>
             expect(created).toEqual(
@@ -440,6 +446,12 @@ describe('App routing', () => {
                     name: 'Sales',
                     tools_policy: {
                         transfer: { mode: 'selected', destinations: ['1001', '1002'] },
+                        http_lookup: {
+                            endpoints: {
+                                order_status: 'https://api.example.test/orders/{order_id}',
+                            },
+                            timeout_sec: 2,
+                        },
                     },
                 })
             )

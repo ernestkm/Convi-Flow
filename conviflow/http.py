@@ -41,11 +41,28 @@ class HttpClient(Protocol):
         ...
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so a fixed URL cannot pivot to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: N802
+        return None
+
+
 class UrllibHttpClient:
     """Minimal stdlib HTTP client with bounded response size."""
 
-    def __init__(self, max_response_bytes: int = 16 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        max_response_bytes: int = 16 * 1024 * 1024,
+        *,
+        allow_redirects: bool = True,
+    ) -> None:
         self.max_response_bytes = max_response_bytes
+        self._opener = (
+            None
+            if allow_redirects
+            else urllib.request.build_opener(_NoRedirectHandler())
+        )
 
     def request(
         self,
@@ -57,8 +74,13 @@ class UrllibHttpClient:
         timeout: float = 30.0,
     ) -> HttpResponse:
         request = urllib.request.Request(url, data=body, headers=dict(headers or {}), method=method.upper())
+        open_url = (
+            urllib.request.urlopen
+            if self._opener is None
+            else self._opener.open
+        )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_url(request, timeout=timeout) as response:
                 payload = response.read(self.max_response_bytes + 1)
                 if len(payload) > self.max_response_bytes:
                     raise ProviderError("Upstream response exceeded the configured size limit")
@@ -68,7 +90,12 @@ class UrllibHttpClient:
                     body=payload,
                 )
         except urllib.error.HTTPError as exc:
-            detail = exc.read(1024).decode("utf-8", "replace").strip()
+            raw_detail = exc.read(1024)
+            detail = (
+                raw_detail.decode("utf-8", "replace")
+                if isinstance(raw_detail, bytes)
+                else str(raw_detail)
+            ).strip()
             raise ProviderError(
                 f"Upstream HTTP {exc.code} from {redact_url(url)}: {detail[:300]}"
             ) from exc

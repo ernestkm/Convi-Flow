@@ -96,6 +96,26 @@ class HttpUtilityTests(unittest.TestCase):
             with self.assertRaisesRegex(ProviderError, "size limit"):
                 client.request("GET", "https://example.invalid/v1/models")
 
+    def test_urllib_client_can_refuse_redirects(self) -> None:
+        import urllib.error
+
+        opened: list[str] = []
+
+        class FakeOpener:
+            def open(self, request: object, timeout: float = 30.0) -> object:
+                opened.append(getattr(request, "full_url"))
+                raise urllib.error.HTTPError(
+                    getattr(request, "full_url"), 302, "Found", {}, None
+                )
+
+        with patch(
+            "conviflow.http.urllib.request.build_opener", return_value=FakeOpener()
+        ):
+            client = UrllibHttpClient(allow_redirects=False)
+            with self.assertRaisesRegex(ProviderError, "HTTP 302"):
+                client.request("GET", "https://example.invalid/start")
+        self.assertEqual(opened, ["https://example.invalid/start"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -103,8 +103,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (280 Python tests
-and 69 subtests, plus 11 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (286 Python tests
+and 84 subtests, plus 11 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -120,8 +120,8 @@ restart), disabled by default and documented in the
 is configured, the engine records call lifecycle rows in SQLite and exposes
 bounded, metadata-free call history and summary endpoints.
 
-The engine also includes a bounded telephony tool registry (`conviflow/tools.py`)
-with `transfer`, `extension_status`, and `voicemail`. A tool runs only when an Agent's
+The engine also includes a bounded tool registry (`conviflow/tools.py`) with
+`transfer`, `extension_status`, `voicemail`, and `http_lookup`. A tool runs only when an Agent's
 `tools_policy` enables it, and its destinations and arguments must pass
 validation: transfer is limited to the policy's allowlisted extensions (or an
 explicit `mode: any`) and uses `uuid_transfer`; extension status reads
@@ -134,6 +134,9 @@ uses its prompt, greeting, and voice for the call, and lets the LLM request
 those tools during a call (bounded to four tool rounds). A disabled default
 Agent is ignored, and an unsupported provider falls back to VoiceStudio with a
 warning.
+`http_lookup` only calls endpoints declared in the Agent policy, substitutes
+URL placeholders with percent-encoded values, refuses redirects, and caps the
+response at 64 KiB (4000 characters returned to the model).
 Every execution is recorded in the call database (tool, status, and a bounded
 detail string) and exposed through `/admin/tool-calls` for the console.
 A successful transfer or voicemail handoff ends the Convi-Flow media session
