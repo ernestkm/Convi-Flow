@@ -13,40 +13,26 @@
 - The tool is policy-gated per Agent (`{"voicemail": {"mailboxes": ["1001"]}}`)
   and is not enabled anywhere by default.
 
-## What is missing for an end-to-end test
+## Current provisioning
 
-FreeSWITCH needs a **domain** and a **mailbox/user** in its directory before a
-message can be deposited. This host currently has no provisioned domain or
-mailbox, so the tool cannot be qualified with a real call yet.
+- Domain: `hpbx01.hostedservices.cloud` (`domain_exists` returns `true`).
+- User and mailbox: extension `1001` (`user_exists` returns `true`,
+  `vm_boxcount` returns `0`).
+- Extension `1001` is not currently registered (`sofia_contact` returns
+  `error/user_not_registered`). Leaving a voicemail does not require the phone
+  to be registered; only the mailbox must exist.
 
-ISPConfig manages DNS and web hosting; it cannot create a FreeSWITCH domain or
-mailbox. DNS for `hostedservices.co.za` may already point at the PBX, but the
-PBX directory entry is the missing piece.
+ISPConfig manages DNS and web hosting and is not the place to create PBX
+directory entries. The domain and mailbox above were created on the PBX side.
 
-## Two ways to provide it
+## What remains
 
-### Option A - FusionPBX (recommended)
-
-In FusionPBX, on the domain that terminates the calls:
-
-1. Create or confirm a test extension, for example `1001`.
-2. Enable voicemail for that extension and confirm the voicemail profile
-   (`default` unless changed).
-3. Tell me the domain name, the mailbox extension, and a test window.
-
-This uses the normal PBX data model and is easy to remove afterwards.
-
-### Option B - No FusionPBX access
-
-I can prepare a minimal FreeSWITCH directory snippet (domain + user with
-`mailbox`, `vm-password`, and `vm-email-all-messages`) for review. Installing it
-changes PBX authentication/routing data, so it needs explicit approval and a
-rollback copy first. ISPConfig alone is not sufficient.
+A live deposit test: place one call, let the Agent transfer it to voicemail for
+`1001`, leave a short message, confirm `vm_boxcount` increases, play it back,
+and delete it. This needs a test call window and an approved caller/extension.
 
 ## Information I need from you
 
-- PBX domain name (for example `hostedservices.co.za` or the SIP domain).
-- Test mailbox extension and voicemail profile.
 - Whether a test call may be originated, and from which extension or trunk.
 - A time window when a test call is acceptable.
 

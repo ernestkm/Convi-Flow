@@ -156,6 +156,49 @@ llm:
         self.assertEqual(load_yaml("").freeswitch.domain, "")
         self.assertIsNone(load_yaml("").operator.agents_db)
 
+    def test_speech_provider_section_is_parsed(self) -> None:
+        settings = load_yaml(
+            "speech:\n"
+            "  stt_provider: deepgram\n"
+            "  tts_provider: elevenlabs\n"
+            "  deepgram:\n"
+            "    model: nova-3\n"
+            "  elevenlabs:\n"
+            "    voice_id: voice-1\n"
+            "    output_format: pcm_24000\n"
+        )
+        self.assertEqual(settings.speech.stt_provider, "deepgram")
+        self.assertEqual(settings.speech.tts_provider, "elevenlabs")
+        self.assertEqual(settings.speech.deepgram.model, "nova-3")
+        self.assertEqual(settings.speech.deepgram.api_key_env, "DEEPGRAM_API_KEY")
+        self.assertEqual(settings.speech.elevenlabs.voice_id, "voice-1")
+        self.assertEqual(settings.speech.elevenlabs.output_format, "pcm_24000")
+        defaults = load_yaml("").speech
+        self.assertEqual(defaults.stt_provider, "voicestudio")
+        self.assertEqual(defaults.tts_provider, "voicestudio")
+
+    def test_invalid_speech_values_are_rejected(self) -> None:
+        cases = {
+            "unknown stt": ("speech:\n  stt_provider: whisper\n", "stt_provider"),
+            "unknown tts": ("speech:\n  tts_provider: polly\n", "tts_provider"),
+            "missing voice": (
+                "speech:\n  tts_provider: elevenlabs\n",
+                "voice_id",
+            ),
+            "bad output format": (
+                "speech:\n  elevenlabs:\n    output_format: mp3\n",
+                "output_format",
+            ),
+            "bad deepgram url": (
+                "speech:\n  deepgram:\n    base_url: ftp://example.invalid\n",
+                "base_url",
+            ),
+        }
+        for label, (text, message) in cases.items():
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(ConfigError, message):
+                    load_yaml(text)
+
     def test_invalid_values_are_rejected(self) -> None:
         cases = {
             "bad env name": "voicestudio:\n  api_key_env: not-an-env-name\n",

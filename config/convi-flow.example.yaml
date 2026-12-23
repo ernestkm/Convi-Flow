@@ -55,6 +55,25 @@ voicestudio:
   retry_delay_sec: 1.0
   max_audio_bytes: 8388608
 
+speech:
+  # Modular STT/TTS selection. Both default to VoiceStudio.
+  stt_provider: voicestudio   # voicestudio | deepgram
+  tts_provider: voicestudio   # voicestudio | elevenlabs
+  deepgram:
+    api_key_env: DEEPGRAM_API_KEY
+    base_url: https://api.deepgram.com/v1
+    model: nova-2
+    language: en
+    request_timeout_sec: 30.0
+  elevenlabs:
+    api_key_env: ELEVENLABS_API_KEY
+    base_url: https://api.elevenlabs.io/v1
+    # Required when tts_provider is elevenlabs; an Agent voice overrides it.
+    voice_id: ""
+    model: eleven_multilingual_v2
+    output_format: pcm_16000
+    request_timeout_sec: 60.0
+
 llm:
   # Any separate OpenAI-compatible chat provider can be used. VoiceStudio does
   # not provide /v1/chat/completions and is not the LLM endpoint.

@@ -95,6 +95,7 @@ conversation layer that a PBX operator connects to their existing systems.
 | Loopback-only by default | ESL, media listener, and VoiceStudio all default to `127.0.0.1`. Public exposure is a separate, approved nginx step. |
 | No secrets in YAML | Configuration stores only environment variable *names*; values are resolved at point of use. |
 | Provider-agnostic LLM | Any OpenAI-compatible chat endpoint works; the model name and base URL are configuration. |
+| Pluggable speech | STT and TTS are selected independently: VoiceStudio by default, Deepgram STT and ElevenLabs TTS when configured. |
 | Half-duplex per call | One WebSocket per call; caller audio up, agent audio down, control as JSON. |
 | Bounded waits | Timeouts on ESL commands, TTS/LLM HTTP calls, and idle/silence detection prevent stuck calls. |
 | Call-scoped cleanup | Hangup targets the exact channel UUID from the initial metadata; no broad or guessed cleanup. |
@@ -103,8 +104,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (298 Python tests
-and 93 subtests, plus 12 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (307 Python tests
+and 101 subtests, plus 12 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No

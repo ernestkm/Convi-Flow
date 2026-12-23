@@ -9,6 +9,7 @@ point of use. This keeps accidental config dumps safe.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
@@ -93,6 +94,42 @@ class VoiceStudioConfig:
 
 
 @dataclass(frozen=True)
+class DeepgramConfig:
+    """Cloud STT settings for the Deepgram listen API."""
+
+    api_key_env: str = "DEEPGRAM_API_KEY"
+    base_url: str = "https://api.deepgram.com/v1"
+    model: str = "nova-2"
+    language: str | None = "en"
+    request_timeout_sec: float = 30.0
+    max_audio_bytes: int = 8 * 1024 * 1024
+    max_response_bytes: int = 4 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ElevenLabsConfig:
+    """Cloud TTS settings for the ElevenLabs text-to-speech API."""
+
+    api_key_env: str = "ELEVENLABS_API_KEY"
+    base_url: str = "https://api.elevenlabs.io/v1"
+    voice_id: str = ""
+    model: str = "eleven_multilingual_v2"
+    output_format: str = "pcm_16000"
+    request_timeout_sec: float = 60.0
+    max_response_bytes: int = 8 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class SpeechConfig:
+    """Selects the STT and TTS providers used for a call."""
+
+    stt_provider: str = "voicestudio"
+    tts_provider: str = "voicestudio"
+    deepgram: DeepgramConfig = field(default_factory=DeepgramConfig)
+    elevenlabs: ElevenLabsConfig = field(default_factory=ElevenLabsConfig)
+
+
+@dataclass(frozen=True)
 class LLMConfig:
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "CONVIFLOW_LLM_API_KEY"
@@ -145,6 +182,7 @@ class Settings:
     service: ServiceConfig = field(default_factory=ServiceConfig)
     freeswitch: FreeSWITCHConfig = field(default_factory=FreeSWITCHConfig)
     voicestudio: VoiceStudioConfig = field(default_factory=VoiceStudioConfig)
+    speech: SpeechConfig = field(default_factory=SpeechConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     conversation: ConversationConfig = field(default_factory=ConversationConfig)
     operator: OperatorConfig = field(default_factory=OperatorConfig)
@@ -298,6 +336,7 @@ def load_settings(path: str | Path) -> Settings:
     service_raw = _section(data, "service")
     fs_raw = _section(data, "freeswitch")
     vs_raw = _section(data, "voicestudio")
+    speech_raw = _section(data, "speech")
     llm_raw = _section(data, "llm")
     conv_raw = _section(data, "conversation")
     operator_raw = _section(data, "operator")
@@ -388,6 +427,51 @@ def load_settings(path: str | Path) -> Settings:
         max_audio_bytes=_int(vs_raw, "max_audio_bytes", 8 * 1024 * 1024),
     )
 
+    stt_provider = _str(speech_raw, "stt_provider", "voicestudio").lower()
+    if stt_provider not in {"voicestudio", "deepgram"}:
+        raise ConfigError("speech.stt_provider must be voicestudio or deepgram")
+    tts_provider = _str(speech_raw, "tts_provider", "voicestudio").lower()
+    if tts_provider not in {"voicestudio", "elevenlabs"}:
+        raise ConfigError("speech.tts_provider must be voicestudio or elevenlabs")
+    deepgram_raw = _section(speech_raw, "deepgram")
+    deepgram = DeepgramConfig(
+        api_key_env=_env_name(deepgram_raw, "api_key_env", "DEEPGRAM_API_KEY"),
+        base_url=_validate_http_url(
+            _str(deepgram_raw, "base_url", "https://api.deepgram.com/v1"),
+            "speech.deepgram.base_url",
+        ),
+        model=_str(deepgram_raw, "model", "nova-2"),
+        language=_optional_str(deepgram_raw, "language", "en"),
+        request_timeout_sec=_float(deepgram_raw, "request_timeout_sec", 30.0),
+        max_audio_bytes=_int(deepgram_raw, "max_audio_bytes", 8 * 1024 * 1024),
+        max_response_bytes=_int(deepgram_raw, "max_response_bytes", 4 * 1024 * 1024),
+    )
+    elevenlabs_raw = _section(speech_raw, "elevenlabs")
+    elevenlabs = ElevenLabsConfig(
+        api_key_env=_env_name(elevenlabs_raw, "api_key_env", "ELEVENLABS_API_KEY"),
+        base_url=_validate_http_url(
+            _str(elevenlabs_raw, "base_url", "https://api.elevenlabs.io/v1"),
+            "speech.elevenlabs.base_url",
+        ),
+        voice_id=_str(elevenlabs_raw, "voice_id", ""),
+        model=_str(elevenlabs_raw, "model", "eleven_multilingual_v2"),
+        output_format=_str(elevenlabs_raw, "output_format", "pcm_16000"),
+        request_timeout_sec=_float(elevenlabs_raw, "request_timeout_sec", 60.0),
+        max_response_bytes=_int(elevenlabs_raw, "max_response_bytes", 8 * 1024 * 1024),
+    )
+    if not re.fullmatch(r"pcm_[0-9]{4,5}", elevenlabs.output_format):
+        raise ConfigError("speech.elevenlabs.output_format must be pcm_<sample_rate>")
+    if tts_provider == "elevenlabs" and not elevenlabs.voice_id:
+        raise ConfigError("speech.elevenlabs.voice_id is required when tts_provider is elevenlabs")
+    if deepgram.request_timeout_sec <= 0 or elevenlabs.request_timeout_sec <= 0:
+        raise ConfigError("speech provider timeouts must be positive")
+    speech = SpeechConfig(
+        stt_provider=stt_provider,
+        tts_provider=tts_provider,
+        deepgram=deepgram,
+        elevenlabs=elevenlabs,
+    )
+
     llm = LLMConfig(
         base_url=_validate_http_url(_str(llm_raw, "base_url", "https://api.openai.com/v1"), "llm.base_url"),
         api_key_env=_env_name(llm_raw, "api_key_env", "CONVIFLOW_LLM_API_KEY"),
@@ -444,6 +528,7 @@ def load_settings(path: str | Path) -> Settings:
         service=service,
         freeswitch=freeswitch,
         voicestudio=voicestudio,
+        speech=speech,
         llm=llm,
         conversation=conversation,
         operator=OperatorConfig(

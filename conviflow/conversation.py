@@ -557,7 +557,7 @@ def build_call_session(
     config inspection and tests can run without secrets.
     """
     from .providers.llm import OpenAICompatibleLLM
-    from .providers.voicestudio import configured_speech
+    from .providers.speech import configured_speech_service
 
     conversation = settings.conversation
     if system_prompt or greeting:
@@ -566,14 +566,10 @@ def build_call_session(
             system_prompt=system_prompt or conversation.system_prompt,
             greeting=greeting or conversation.greeting,
         )
-    voicestudio = settings.voicestudio
-    if voice:
-        voicestudio = replace(voicestudio, tts_voice=voice)
-
     return CallSession(
         config=conversation,
         freeswitch=settings.freeswitch,
-        speech=configured_speech(voicestudio),
+        speech=configured_speech_service(settings, voice=voice),
         llm=OpenAICompatibleLLM(settings.llm),
         media=media,
         call_uuid=call_uuid,
