@@ -502,6 +502,10 @@ class CallSession:
                 self._speech_inbox.put_nowait(None)
             except queue.Full:
                 pass
+        if reason == "transferred":
+            # Remove the media bug before closing our socket so the PBX can
+            # play ringback and voicemail prompts on the handed-off channel.
+            self._stop_audio_fork()
         self.media.disconnect(reason)
         if self.call_recorder is not None and self.call_uuid:
             outcome = (
@@ -522,6 +526,20 @@ class CallSession:
                 client.close()
         except ConviFlowError:
             LOGGER.exception("Could not hang up call %s", self.call_uuid)
+
+    def _stop_audio_fork(self) -> None:
+        if not self.call_uuid:
+            return
+        try:
+            client = ESLClient(ESLConfig.from_freeswitch(self.freeswitch)).connect()
+            try:
+                client.stop_audio_fork(self.call_uuid)
+            finally:
+                client.close()
+        except ConviFlowError:
+            LOGGER.exception(
+                "Could not stop the audio fork for handed-off call %s", self.call_uuid
+            )
 
     def serve(self, media_session: MediaSession) -> None:
         """Run a media session through this conversation."""

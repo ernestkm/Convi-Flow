@@ -122,6 +122,7 @@ class FakeTelephony:
 class FakeESL:
     def __init__(self) -> None:
         self.hangups: list[str] = []
+        self.stopped: list[str] = []
         self.closed = False
 
     def connect(self) -> "FakeESL":
@@ -129,6 +130,9 @@ class FakeESL:
 
     def hangup(self, call_uuid: str) -> None:
         self.hangups.append(call_uuid)
+
+    def stop_audio_fork(self, call_uuid: str) -> None:
+        self.stopped.append(call_uuid)
 
     def close(self) -> None:
         self.closed = True
@@ -527,12 +531,16 @@ class ToolCallingTests(unittest.TestCase):
         )
         telephony = FakeTelephony()
         session, media, _speech = self.tool_session(llm, telephony)
-        session.process_utterance()
+        esl = FakeESL()
+        with patch("conviflow.conversation.ESLClient", return_value=esl):
+            session.process_utterance()
 
         self.assertEqual(
             telephony.transfers, [(CALL_UUID, "1001", "aleg", None, None)]
         )
         self.assertEqual(media.disconnects, ["transferred"])
+        self.assertEqual(esl.stopped, [CALL_UUID])
+        self.assertEqual(esl.hangups, [])
         self.assertEqual(len(llm.calls), 1)
         self.assertEqual(session.history, [])
 
@@ -542,12 +550,16 @@ class ToolCallingTests(unittest.TestCase):
         session, media, _speech = self.tool_session(
             llm, telephony, policy={"voicemail": {"extension": "1001"}}
         )
-        session.process_utterance()
+        esl = FakeESL()
+        with patch("conviflow.conversation.ESLClient", return_value=esl):
+            session.process_utterance()
 
         self.assertEqual(
             telephony.transfers, [(CALL_UUID, "1001", "aleg", None, None)]
         )
         self.assertEqual(media.disconnects, ["transferred"])
+        self.assertEqual(esl.stopped, [CALL_UUID])
+        self.assertEqual(esl.hangups, [])
         self.assertEqual(len(llm.calls), 1)
 
     def test_hangup_tool_finalizes_after_a_goodbye(self) -> None:
