@@ -138,6 +138,8 @@ class OperatorAppTests(unittest.TestCase):
             self.assertIn(field, ADMIN_HTML)
         self.assertIn('id="settings"', ADMIN_HTML)
         self.assertIn('id="call-search"', ADMIN_HTML)
+        for control in ('id="calls-prev"', 'id="calls-next"', 'id="calls-page"'):
+            self.assertIn(control, ADMIN_HTML)
 
     def test_settings_reports_runtime_without_secrets(self) -> None:
         app = make_app()

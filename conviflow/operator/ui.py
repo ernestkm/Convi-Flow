@@ -82,6 +82,11 @@ ADMIN_HTML = """<!doctype html>
 </select>
 <select id="agent-filter"><option value="">All agents</option></select>
 <table><thead><tr><th>Started</th><th>Agent</th><th>Direction</th><th>Outcome</th><th>Duration</th><th></th></tr></thead><tbody id="calls"></tbody></table>
+<div>
+  <button type="button" id="calls-prev">Prev</button>
+  <span id="calls-page"></span>
+  <button type="button" id="calls-next">Next</button>
+</div>
 
 <div id="call-detail" hidden>
   <h3 id="call-detail-title"></h3>
@@ -104,6 +109,9 @@ ADMIN_HTML = """<!doctype html>
 
 <script>
 let callRows = [];
+const CALL_PAGE_SIZE = 20;
+let callOffset = 0;
+let callHasMore = false;
 const notice = (text) => { document.getElementById('notice').textContent = text || ''; };
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const AUTH_KEY = 'conviflow-auth';
@@ -138,7 +146,7 @@ function renderCalls() {
 async function load() {
   try {
     const [agents, providers, calls, summary, settings] = await Promise.all([
-      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=20'), api('/api/calls/summary'), api('/api/settings'),
+      api('/api/agents'), api('/api/providers'), api('/api/calls?limit=' + CALL_PAGE_SIZE + '&offset=' + callOffset), api('/api/calls/summary'), api('/api/settings'),
     ]);
     document.getElementById('agents').innerHTML = agents.agents.map((a) =>
       `<tr><td>${esc(a.slug)}</td><td>${esc(a.name)}</td><td>${esc(a.provider)}</td><td>${esc(a.voice)}</td><td>${a.enabled ? 'yes' : 'no'}</td>` +
@@ -147,6 +155,11 @@ async function load() {
       `<tr><td>${esc(p.key)}</td><td>${esc(p.name)}</td><td>${esc(p.kind)}</td><td>${esc(p.base_url)}</td><td>${esc(p.api_key_env)}</td>` +
       `<td><button data-edit-provider="${esc(p.key)}">Edit</button> <button class="danger" data-delete-provider="${esc(p.key)}">Delete</button></td></tr>`).join('');
     callRows = calls.calls;
+    callHasMore = callRows.length === CALL_PAGE_SIZE;
+    document.getElementById('calls-prev').disabled = callOffset === 0;
+    document.getElementById('calls-next').disabled = !callHasMore;
+    document.getElementById('calls-page').textContent =
+      'Page ' + (callOffset / CALL_PAGE_SIZE + 1) + (callHasMore ? '' : ' (last)');
     const agentFilter = document.getElementById('agent-filter');
     const selectedAgent = agentFilter.value;
     const slugs = [...new Set([...agents.agents.map((a) => a.slug), ...callRows.map((c) => c.agent_slug)])].sort();
@@ -231,6 +244,14 @@ providerCancel.addEventListener('click', resetProviderForm);
 document.getElementById('call-filter').addEventListener('change', renderCalls);
 document.getElementById('agent-filter').addEventListener('change', renderCalls);
 document.getElementById('call-search').addEventListener('input', renderCalls);
+document.getElementById('calls-prev').addEventListener('click', () => {
+  callOffset = Math.max(0, callOffset - CALL_PAGE_SIZE);
+  load();
+});
+document.getElementById('calls-next').addEventListener('click', () => {
+  callOffset += CALL_PAGE_SIZE;
+  load();
+});
 let selectedCall = null;
 async function showCall(callUuid) {
   const call = await api('/api/calls/' + encodeURIComponent(callUuid));
