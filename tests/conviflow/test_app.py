@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import socket
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from conviflow.app import ConviFlowService
-from conviflow.config import FreeSWITCHConfig, ServiceConfig, Settings
+from conviflow.config import FreeSWITCHConfig, OperatorConfig, ServiceConfig, Settings
 from conviflow.errors import ConfigError
+from conviflow.operator.agents import AgentStore
 
 
 class FakeServer:
@@ -128,6 +131,46 @@ class ConviFlowServiceTests(unittest.TestCase):
             worker.join(timeout=2.0)
         self.assertFalse(worker.is_alive())
         self.assertTrue(connection.closed)
+
+    def test_call_tools_follow_the_default_agent_policy(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        store.create(
+            slug="default",
+            name="Default",
+            prompt="p",
+            greeting="g",
+            tools_policy={"transfer": {"mode": "selected", "destinations": ["1001"]}},
+        )
+        settings = Settings(
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+            operator=OperatorConfig(
+                agents_db=str(store.path), default_agent_slug="default"
+            ),
+        )
+        service = ConviFlowService(settings)
+        try:
+            tools = service._call_tools()
+            self.assertIsNotNone(tools)
+            assert tools is not None
+            self.assertEqual(tools.enabled(), ("transfer",))
+        finally:
+            service._close_agent_store()
+            store.close()
+
+    def test_call_tools_are_disabled_without_an_agent(self) -> None:
+        directory = tempfile.mkdtemp(prefix="conviflow-app-")
+        store = AgentStore(Path(directory) / "agents.db")
+        settings = Settings(
+            freeswitch=FreeSWITCHConfig(audio_fork_available=True),
+            operator=OperatorConfig(agents_db=str(store.path)),
+        )
+        service = ConviFlowService(settings)
+        try:
+            self.assertIsNone(service._call_tools())
+        finally:
+            service._close_agent_store()
+            store.close()
 
     def test_peer_reset_is_contained_and_connection_is_closed(self) -> None:
         service = ConviFlowService(Settings())

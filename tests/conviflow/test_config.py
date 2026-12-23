@@ -146,6 +146,16 @@ llm:
         self.assertEqual(settings.operator.default_agent_slug, "reception")
         self.assertIsNone(load_yaml("").operator.calls_db)
 
+    def test_domain_and_agents_db_are_parsed(self) -> None:
+        settings = load_yaml(
+            "freeswitch:\n  domain: pbx.example.test\n"
+            "operator:\n  agents_db: /var/lib/convi-flow/agents.db\n"
+        )
+        self.assertEqual(settings.freeswitch.domain, "pbx.example.test")
+        self.assertEqual(settings.operator.agents_db, "/var/lib/convi-flow/agents.db")
+        self.assertEqual(load_yaml("").freeswitch.domain, "")
+        self.assertIsNone(load_yaml("").operator.agents_db)
+
     def test_invalid_values_are_rejected(self) -> None:
         cases = {
             "bad env name": "voicestudio:\n  api_key_env: not-an-env-name\n",

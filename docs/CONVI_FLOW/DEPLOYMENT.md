@@ -485,6 +485,11 @@ the systemd unit `convi-flow-operator.service`). It serves `/api/agents`,
   `operator.calls_db` points at `/var/lib/convi-flow/calls.db`. Do not expose
   it beyond loopback; when non-loopback binding is requested it requires
   `CONVIFLOW_ADMIN_USER`/`CONVIFLOW_ADMIN_PASSWORD` and fails closed otherwise.
+- Setting `operator.agents_db` (for example `/var/lib/convi-flow/agents.db`)
+  lets the engine read the default Agent's validated `tools_policy` for in-call
+  telephony tools. `freeswitch.domain` supplies the domain used by
+  extension-status lookups. Both are optional; without them no tool is
+  enabled.
 - Treat it as a local compatibility/data surface rather than a second
   console; retire it or fold its agent/provider operations into the engine
   admin API when those UI pages ship.

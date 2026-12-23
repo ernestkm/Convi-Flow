@@ -12,7 +12,7 @@ from unittest.mock import patch
 from conviflow.config import LLMConfig, VoiceStudioConfig
 from conviflow.errors import ConfigError, ProviderError
 from conviflow.http import HttpResponse
-from conviflow.providers.llm import ChatMessage, OpenAICompatibleLLM
+from conviflow.providers.llm import ChatMessage, LLMReply, OpenAICompatibleLLM, ToolCall
 from conviflow.providers.voicestudio import VoiceStudioSpeech, configured_speech
 
 from .fakes import FakeHttpClient
@@ -206,6 +206,111 @@ class OpenAICompatibleLLMTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ProviderError, "assistant text"):
                 llm.complete([ChatMessage("user", "Hi")])
+
+    def test_complete_with_tools_sends_definitions_and_parses_calls(self) -> None:
+        client = FakeHttpClient(
+            [
+                HttpResponse(
+                    200,
+                    {},
+                    b'{"choices":[{"message":{"role":"assistant","content":null,'
+                    b'"tool_calls":[{"id":"call_1","type":"function","function":'
+                    b'{"name":"transfer","arguments":"{\\"destination\\": \\"1001\\"}"}}]}}]}',
+                )
+            ]
+        )
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "transfer",
+                    "description": "Transfer the call.",
+                    "parameters": {"type": "object"},
+                },
+            }
+        ]
+        with patch.dict(os.environ, {"UNITTEST_LLM_KEY": "unit-test-key"}):
+            reply = OpenAICompatibleLLM(self.config, client).complete_with_tools(
+                [ChatMessage("user", "transfer me")], tools
+            )
+
+        self.assertEqual(
+            reply,
+            LLMReply(
+                content="",
+                tool_calls=(ToolCall("call_1", "transfer", {"destination": "1001"}),),
+            ),
+        )
+        payload = json.loads(client.calls[0]["body"])
+        self.assertEqual(payload["tools"], tools)
+
+    def test_tool_messages_are_serialized_for_the_provider(self) -> None:
+        client = FakeHttpClient(
+            [
+                HttpResponse(
+                    200, {}, b'{"choices":[{"message":{"role":"assistant","content":"Done."}}]}'
+                )
+            ]
+        )
+        call = ToolCall("call_1", "transfer", {"destination": "1001"})
+        messages = [
+            ChatMessage("assistant", "", tool_calls=(call,)),
+            ChatMessage("tool", '{"status": "ok"}', tool_call_id="call_1"),
+        ]
+        with patch.dict(os.environ, {"UNITTEST_LLM_KEY": "unit-test-key"}):
+            reply = OpenAICompatibleLLM(self.config, client).complete(messages)
+
+        self.assertEqual(reply, "Done.")
+        payload = json.loads(client.calls[0]["body"])
+        self.assertEqual(
+            payload["messages"],
+            [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "transfer",
+                                "arguments": '{"destination": "1001"}',
+                            },
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "content": '{"status": "ok"}',
+                    "tool_call_id": "call_1",
+                },
+            ],
+        )
+
+    def test_malformed_tool_calls_are_rejected(self) -> None:
+        cases = [
+            b'{"choices":[{"message":{"tool_calls":"nope"}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"id":"","function":{"name":"x","arguments":"{}"}}]}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"id":"c1","function":{"name":"x","arguments":"not-json"}}]}}]}',
+            b'{"choices":[{"message":{"tool_calls":[{"id":"c1","function":{"name":"x","arguments":"[1]"}}]}}]}',
+            b'{"choices":[{"message":{"content":null}}]}',
+        ]
+        with patch.dict(os.environ, {"UNITTEST_LLM_KEY": "unit-test-key"}):
+            for body in cases:
+                with self.subTest(body=body):
+                    llm = OpenAICompatibleLLM(
+                        self.config, FakeHttpClient([HttpResponse(200, {}, body)])
+                    )
+                    with self.assertRaises(ProviderError):
+                        llm.complete_with_tools(
+                            [ChatMessage("user", "Hi")], [{"type": "function"}]
+                        )
+
+    def test_complete_with_tools_requires_definitions(self) -> None:
+        with patch.dict(os.environ, {"UNITTEST_LLM_KEY": "unit-test-key"}):
+            llm = OpenAICompatibleLLM(self.config, FakeHttpClient([]))
+            with self.assertRaisesRegex(ProviderError, "tool definition"):
+                llm.complete_with_tools([ChatMessage("user", "Hi")], [])
 
     def test_constructor_requires_api_key(self) -> None:
         with patch.dict(os.environ, {}, clear=True):

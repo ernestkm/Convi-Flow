@@ -34,6 +34,8 @@ class FreeSWITCHConfig:
     esl_password_env: str = "FREESWITCH_ESL_PASSWORD"
     outbound_host: str = "127.0.0.1"
     outbound_port: int = 8040
+    # FreeSWITCH domain used by extension-status (sofia_contact) tool lookups.
+    domain: str = ""
     media_host: str = "127.0.0.1"
     media_port: int = 8091
     media_path: str = "/audio"
@@ -132,6 +134,9 @@ class OperatorConfig:
     """Optional operator persistence for live calls."""
 
     calls_db: str | None = None
+    # Optional Agent database shared with the operator API. When set, the
+    # default Agent's tools_policy enables in-call telephony tools.
+    agents_db: str | None = None
     default_agent_slug: str = "default"
 
 
@@ -335,6 +340,7 @@ def load_settings(path: str | Path) -> Settings:
         esl_password_env=_env_name(fs_raw, "esl_password_env", "FREESWITCH_ESL_PASSWORD"),
         outbound_host=_str(fs_raw, "outbound_host", "127.0.0.1"),
         outbound_port=_int(fs_raw, "outbound_port", 8040),
+        domain=_str(fs_raw, "domain", ""),
         media_host=_str(fs_raw, "media_host", "127.0.0.1"),
         media_port=_int(fs_raw, "media_port", 8091),
         media_path=media_path,
@@ -442,6 +448,7 @@ def load_settings(path: str | Path) -> Settings:
         conversation=conversation,
         operator=OperatorConfig(
             calls_db=_optional_str(operator_raw, "calls_db"),
+            agents_db=_optional_str(operator_raw, "agents_db"),
             default_agent_slug=_str(operator_raw, "default_agent_slug", "default"),
         ),
     )

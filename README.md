@@ -103,8 +103,8 @@ conversation layer that a PBX operator connects to their existing systems.
 ## Status
 
 The source includes fail-closed configuration, media-session handling, provider
-clients, deployment examples, and focused automated tests (239 Python tests
-and 45 subtests, plus 8 frontend Vitest cases). Controlled target checks
+clients, deployment examples, and focused automated tests (251 Python tests
+and 50 subtests, plus 8 frontend Vitest cases). Controlled target checks
 established authenticated two-way binary media over the public WSS route, but
 the real STT path was capacity-limited on the target host (CPU-only speech
 engine, ~72× realtime) before a full conversation completed. No
@@ -127,9 +127,16 @@ validation: transfer is limited to the policy's allowlisted extensions (or an
 explicit `mode: any`) and uses `uuid_transfer`; extension status reads
 `sofia_contact` for registration. Policies are validated when an Agent is
 created or updated, so a malformed policy is rejected instead of silently
-enabling call control. Voicemail tools are not included yet: `mod_voicemail` is
-not loaded on the target host and no voicemail application is registered there,
-so the invocation path cannot be verified.
+enabling call control.
+
+When `operator.agents_db` is configured, the engine loads the default Agent and
+lets the LLM request those tools during a call (bounded to four tool rounds).
+A successful transfer ends the Convi-Flow media session without hanging up the
+channel it handed off. `freeswitch.domain` supplies the domain for extension
+lookups. Both settings are optional and fail closed: without an Agent policy no
+tool is available. Voicemail tools are not included yet: `mod_voicemail` is not
+loaded on the target host and no voicemail application is registered there, so
+the invocation path cannot be verified.
 
 ## Roadmap
 

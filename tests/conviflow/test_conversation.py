@@ -10,7 +10,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from conviflow.config import ConversationConfig, FreeSWITCHConfig
-from conviflow.conversation import CallSession
+from conviflow.conversation import MAX_TOOL_ROUNDS, TOOL_LIMIT_REPLY, CallSession
+from conviflow.freeswitch.esl import ExtensionStatus
+from conviflow.providers.llm import LLMReply, ToolCall
+from conviflow.tools import ToolRegistry
 
 CALL_UUID = "6d5649b7-badf-47da-befd-5c56e1d06fb7"
 LOUD_AUDIO = b"\x00\x7f" * 8000  # well above the energy threshold
@@ -64,6 +67,53 @@ class FakeLLM:
         return self.reply
 
 
+class FakeToolLLM:
+    """Returns queued tool-aware replies and records each request."""
+
+    def __init__(self, replies: list[LLMReply]) -> None:
+        self.replies = list(replies)
+        self.calls: list[tuple[list, list]] = []
+
+    def complete(self, _messages: list) -> str:
+        raise AssertionError("complete() must not run when tools are enabled")
+
+    def complete_with_tools(self, messages: list, tools: list) -> LLMReply:
+        self.calls.append((list(messages), tools))
+        if not self.replies:
+            raise AssertionError("unexpected extra LLM call")
+        return self.replies.pop(0)
+
+
+class FakeTelephony:
+    """Records the ESL operations a tool requests."""
+
+    def __init__(self) -> None:
+        self.transfers: list[tuple] = []
+        self.lookups: list[tuple] = []
+
+    def transfer(
+        self,
+        call_uuid: str,
+        destination: str,
+        *,
+        leg: str = "aleg",
+        dialplan: str | None = None,
+        context: str | None = None,
+    ) -> None:
+        self.transfers.append((call_uuid, destination, leg, dialplan, context))
+
+    def extension_status(
+        self, extension: str, domain: str, *, profile: str | None = None
+    ) -> ExtensionStatus:
+        self.lookups.append((extension, domain, profile))
+        return ExtensionStatus(
+            extension=extension,
+            domain=domain,
+            contact="sip:1001@10.0.0.5",
+            registered=True,
+        )
+
+
 class FakeESL:
     def __init__(self) -> None:
         self.hangups: list[str] = []
@@ -83,14 +133,22 @@ def make_session(
     media: FakeMedia,
     speech: object | None = None,
     config: ConversationConfig | None = None,
+    *,
+    llm: object | None = None,
+    tools: ToolRegistry | None = None,
+    telephony: object | None = None,
+    tool_domain: str = "",
 ) -> CallSession:
     return CallSession(
         config=config or ConversationConfig(),
         freeswitch=FreeSWITCHConfig(),
         speech=speech if speech is not None else FakeSpeech(),
-        llm=object(),
+        llm=llm if llm is not None else object(),
         media=media,
         call_uuid=CALL_UUID,
+        tools=tools,
+        telephony=telephony,  # type: ignore[arg-type]
+        tool_domain=tool_domain,
     )
 
 
@@ -381,6 +439,125 @@ class CallSessionTests(unittest.TestCase):
             session.handle_idle()
         self.assertEqual(media.disconnects, ["goodbye-timeout"])
         self.assertEqual(esl.hangups, [CALL_UUID])
+
+
+class ToolCallingTests(unittest.TestCase):
+    """Tool calls run through the registry and stay bounded."""
+
+    def tool_session(
+        self,
+        llm: FakeToolLLM,
+        telephony: FakeTelephony,
+        policy: dict | None = None,
+    ) -> tuple[CallSession, FakeMedia, FakeSpeech]:
+        media = FakeMedia()
+        speech = FakeSpeech(transcript="please transfer me")
+        session = make_session(
+            media,
+            speech=speech,
+            llm=llm,
+            tools=ToolRegistry(
+                policy
+                or {"transfer": {"mode": "selected", "destinations": ["1001"]}}
+            ),
+            telephony=telephony,
+            tool_domain="pbx.example.test",
+        )
+        session._buffer.extend(b"\x01\x00" * 8000)
+        return session, media, speech
+
+    def test_transfer_tool_ends_the_session_without_hanging_up(self) -> None:
+        llm = FakeToolLLM(
+            [LLMReply("", (ToolCall("call_1", "transfer", {"destination": "1001"}),))]
+        )
+        telephony = FakeTelephony()
+        session, media, _speech = self.tool_session(llm, telephony)
+        session.process_utterance()
+
+        self.assertEqual(
+            telephony.transfers, [(CALL_UUID, "1001", "aleg", None, None)]
+        )
+        self.assertEqual(media.disconnects, ["transferred"])
+        self.assertEqual(len(llm.calls), 1)
+        self.assertEqual(session.history, [])
+
+    def test_tool_result_is_returned_to_the_model(self) -> None:
+        llm = FakeToolLLM(
+            [
+                LLMReply(
+                    "",
+                    (ToolCall("call_1", "extension_status", {"extension": "1001"}),),
+                ),
+                LLMReply("That desk is registered.", ()),
+            ]
+        )
+        telephony = FakeTelephony()
+        session, _media, speech = self.tool_session(
+            llm, telephony, policy={"extension_status": {}}
+        )
+        session.process_utterance()
+
+        self.assertEqual(telephony.lookups, [("1001", "pbx.example.test", None)])
+        follow_up = llm.calls[1][0]
+        self.assertEqual(follow_up[-2].tool_calls[0].id, "call_1")
+        self.assertEqual(follow_up[-1].role, "tool")
+        self.assertEqual(follow_up[-1].tool_call_id, "call_1")
+        self.assertIn('"registered": true', follow_up[-1].content)
+        pump(session, lambda: "That desk is registered." in speech.synthesized)
+
+    def test_disallowed_destination_is_reported_without_transferring(self) -> None:
+        llm = FakeToolLLM(
+            [
+                LLMReply("", (ToolCall("call_1", "transfer", {"destination": "1002"}),)),
+                LLMReply("I can't transfer there.", ()),
+            ]
+        )
+        telephony = FakeTelephony()
+        session, media, speech = self.tool_session(llm, telephony)
+        session.process_utterance()
+
+        self.assertEqual(telephony.transfers, [])
+        self.assertEqual(media.disconnects, [])
+        self.assertIn("not allowed", llm.calls[1][0][-1].content)
+        pump(session, lambda: "I can't transfer there." in speech.synthesized)
+
+    def test_tool_without_telephony_is_reported_to_the_model(self) -> None:
+        llm = FakeToolLLM(
+            [
+                LLMReply("", (ToolCall("call_1", "transfer", {"destination": "1001"}),)),
+                LLMReply("Sorry, I can't do that.", ()),
+            ]
+        )
+        media = FakeMedia()
+        session = make_session(
+            media,
+            speech=FakeSpeech(transcript="please transfer me"),
+            llm=llm,
+            tools=ToolRegistry(
+                {"transfer": {"mode": "selected", "destinations": ["1001"]}}
+            ),
+        )
+        session._buffer.extend(b"\x01\x00" * 8000)
+        session.process_utterance()
+
+        self.assertIn("not configured", llm.calls[1][0][-1].content)
+
+    def test_tool_rounds_are_bounded(self) -> None:
+        replies = [
+            LLMReply(
+                "",
+                (ToolCall(f"call_{index}", "extension_status", {"extension": "1001"}),),
+            )
+            for index in range(MAX_TOOL_ROUNDS + 2)
+        ]
+        llm = FakeToolLLM(replies)
+        session, _media, speech = self.tool_session(
+            llm, FakeTelephony(), policy={"extension_status": {}}
+        )
+        session.process_utterance()
+
+        self.assertEqual(len(llm.calls), MAX_TOOL_ROUNDS)
+        pump(session, lambda: TOOL_LIMIT_REPLY in speech.synthesized)
 
 
 class NoInputWatchdogTests(unittest.TestCase):

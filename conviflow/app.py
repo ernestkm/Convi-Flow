@@ -14,12 +14,15 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from types import FrameType
 
 from .admin import AdminServer, CallRegistry, RingBufferLogHandler, build_admin_context
-from .config import Settings, load_settings
+from .config import ESLConfig, Settings, load_settings
 from .conversation import build_call_session
 from .errors import ConfigError
+from .freeswitch import ESLClient
 from .media.session import MediaSession
 from .media.websocket import WebSocketServer
+from .operator.agents import AgentStore
 from .operator.calls import CallStore, CallStoreRecorder
+from .tools import ToolRegistry
 
 LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +48,9 @@ class ConviFlowService:
             self.call_recorder = CallStoreRecorder(
                 self.call_store, settings.operator.default_agent_slug
             )
+        self.agent_store: AgentStore | None = None
+        if settings.operator.agents_db:
+            self.agent_store = AgentStore(settings.operator.agents_db)
         self.server = WebSocketServer(
             settings.freeswitch.media_host,
             settings.freeswitch.media_port,
@@ -108,6 +114,7 @@ class ConviFlowService:
             executor.shutdown(wait=False, cancel_futures=True)
             self.server.close()
             self._stop_admin_api()
+            self._close_agent_store()
 
     def _start_admin_api(self) -> None:
         if not self.settings.service.admin_enabled:
@@ -129,6 +136,24 @@ class ConviFlowService:
             self.settings.service.host,
             admin.port,
         )
+
+    def _close_agent_store(self) -> None:
+        if self.agent_store is not None:
+            self.agent_store.close()
+            self.agent_store = None
+
+    def _call_tools(self) -> ToolRegistry | None:
+        """Build the default Agent's tool registry, or None when not configured."""
+        if self.agent_store is None:
+            return None
+        agent = self.agent_store.get(self.settings.operator.default_agent_slug)
+        if agent is None:
+            return None
+        try:
+            return ToolRegistry(agent.tools_policy)
+        except ConfigError:
+            LOGGER.exception("Ignoring invalid tools_policy for Agent %s", agent.slug)
+            return None
 
     def _stop_admin_api(self) -> None:
         if self.admin_server is not None:
@@ -166,8 +191,19 @@ class ConviFlowService:
             except OSError:
                 LOGGER.info("Media peer closed before handshake completed")
                 return
+            tools = self._call_tools()
+            telephony = (
+                ESLClient(ESLConfig.from_freeswitch(self.settings.freeswitch))
+                if tools is not None
+                else None
+            )
             call = build_call_session(
-                self.settings, media, call_recorder=self.call_recorder
+                self.settings,
+                media,
+                call_recorder=self.call_recorder,
+                tools=tools,
+                telephony=telephony,
+                tool_domain=self.settings.freeswitch.domain,
             )
             call.serve(media)
         except Exception:

@@ -20,6 +20,8 @@ freeswitch:
   esl_password_env: FREESWITCH_ESL_PASSWORD
   outbound_host: 127.0.0.1
   outbound_port: 8040
+  # FreeSWITCH domain used by the extension-status tool (sofia_contact).
+  # domain: pbx.example.com
   media_host: 127.0.0.1
   media_port: 8091
   media_path: /audio
@@ -96,4 +98,7 @@ operator:
   # Optional: persist live call records for the Admin UI (same DB the
   # operator API uses; SQLite WAL supports both processes).
   # calls_db: /var/lib/convi-flow/calls.db
+  # Optional Agent database shared with the operator API. When set, the
+  # default Agent's tools_policy enables in-call telephony tools.
+  # agents_db: /var/lib/convi-flow/agents.db
   default_agent_slug: default

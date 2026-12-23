@@ -8,6 +8,7 @@ VoiceStudio, and streams it back through mod_audio_fork.
 
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import threading
@@ -22,9 +23,12 @@ from .config import ConversationConfig, ESLConfig, FreeSWITCHConfig, Settings
 from .errors import ConviFlowError, ProviderError
 from .freeswitch import ESLClient
 from .media.session import MediaSession
-from .providers.llm import ChatMessage
+from .providers.llm import ChatMessage, ToolCall
+from .tools import TRANSFER_TOOL, TelephonyTools, ToolContext, ToolRegistry
 
 LOGGER = logging.getLogger(__name__)
+MAX_TOOL_ROUNDS = 4
+TOOL_LIMIT_REPLY = "I'm sorry, I couldn't complete that request."
 
 
 class SpeechProvider(Protocol):
@@ -87,7 +91,11 @@ class CallSession:
     _speech_thread: threading.Thread | None = field(default=None, repr=False)
     _failure_spoken: bool = False
     _speech_generation: int = 0
+    _transferred: bool = False
     call_recorder: CallRecorder | None = None
+    tools: ToolRegistry | None = None
+    telephony: TelephonyTools | None = None
+    tool_domain: str = ""
 
     @property
     def max_utterance_bytes(self) -> int:
@@ -344,10 +352,15 @@ class CallSession:
             messages.extend(self.history)
             messages.append(ChatMessage("user", transcript))
             try:
-                reply = self.llm.complete(messages)
+                reply = self._respond(messages)
             except ProviderError:
                 LOGGER.exception("LLM request failed for call %s", self.call_uuid or "unknown")
                 self._speak(self.config.provider_failure_message)
+                return
+            if self._transferred:
+                # The transfer owns the channel now: end this media session
+                # without hanging up the call we just handed off.
+                self.finish(reason="transferred")
                 return
             self.history.extend([ChatMessage("user", transcript), ChatMessage("assistant", reply)])
 
@@ -357,6 +370,66 @@ class CallSession:
             self._speak(reply, marker=self._final_marker)
         else:
             self._speak(reply)
+
+    def _respond(self, messages: list[ChatMessage]) -> str:
+        """Ask the LLM for a reply, running any allowed tool calls in between."""
+        complete_with_tools = getattr(self.llm, "complete_with_tools", None)
+        if self.tools is None or not self.tools.enabled() or complete_with_tools is None:
+            return self.llm.complete(messages)
+        definitions = [
+            {
+                "type": "function",
+                "function": {
+                    "name": definition.name,
+                    "description": definition.description,
+                    "parameters": definition.parameters,
+                },
+            }
+            for definition in self.tools.definitions()
+        ]
+        working = list(messages)
+        for _ in range(MAX_TOOL_ROUNDS):
+            result = complete_with_tools(working, definitions)
+            if not result.tool_calls:
+                return result.content or TOOL_LIMIT_REPLY
+            working.append(
+                ChatMessage("assistant", result.content, tool_calls=result.tool_calls)
+            )
+            for call in result.tool_calls:
+                output = self._execute_tool(call)
+                working.append(
+                    ChatMessage(
+                        "tool", json.dumps(output, sort_keys=True), tool_call_id=call.id
+                    )
+                )
+            if self._transferred:
+                return ""
+        LOGGER.warning("Tool round limit reached for call %s", self.call_uuid or "unknown")
+        return TOOL_LIMIT_REPLY
+
+    def _execute_tool(self, call: ToolCall) -> dict[str, Any]:
+        if self.tools is None or self.telephony is None:
+            return {"error": "tool execution is not configured"}
+        if self.call_uuid is None:
+            return {"error": "call is not established"}
+        try:
+            result = self.tools.execute(
+                call.name,
+                call.arguments,
+                ToolContext(
+                    esl=self.telephony,
+                    call_uuid=self.call_uuid,
+                    domain=self.tool_domain,
+                ),
+            )
+        except ConviFlowError as exc:
+            LOGGER.warning(
+                "Tool %s failed for call %s: %s", call.name, self.call_uuid, exc
+            )
+            return {"error": str(exc)}
+        if call.name == TRANSFER_TOOL and result.get("status") == "ok":
+            self._transferred = True
+        return result
 
     def _speak(self, text: str, marker: str | None = None) -> None:
         """Queue speech for the synthesis worker; never blocks the media loop."""
@@ -397,10 +470,12 @@ class CallSession:
             outcome = (
                 "failed"
                 if reason in {"goodbye-error", "goodbye-timeout", "provider-error"}
+                else "transferred"
+                if reason == "transferred"
                 else "completed"
             )
             self.call_recorder.finished(self.call_uuid, outcome)
-        if not self.call_uuid:
+        if not self.call_uuid or reason == "transferred":
             return
         try:
             client = ESLClient(ESLConfig.from_freeswitch(self.freeswitch)).connect()
@@ -430,6 +505,9 @@ def build_call_session(
     *,
     call_uuid: str | None = None,
     call_recorder: CallRecorder | None = None,
+    tools: ToolRegistry | None = None,
+    telephony: TelephonyTools | None = None,
+    tool_domain: str = "",
 ) -> CallSession:
     """Create a session with real providers after validating required secrets.
 
@@ -447,6 +525,9 @@ def build_call_session(
         call_uuid=call_uuid,
         sample_rate=settings.freeswitch.sample_rate,
         call_recorder=call_recorder,
+        tools=tools,
+        telephony=telephony,
+        tool_domain=tool_domain,
     )
 
 
