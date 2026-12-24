@@ -309,6 +309,42 @@ class OperatorAppTests(unittest.TestCase):
             )
             self.assertEqual(status, 200)
 
+    def test_ui_xhr_401_omits_browser_basic_auth_challenge(self) -> None:
+        import threading
+        import urllib.error
+        import urllib.request
+
+        from conviflow.operator.api import serve
+
+        app = make_app()
+        server = serve(app, host="127.0.0.1", port=0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_port}"
+            with patch.dict(
+                os.environ,
+                {"CONVIFLOW_ADMIN_USER": "admin", "CONVIFLOW_ADMIN_PASSWORD": "pw"},
+            ):
+                with self.assertRaises(urllib.error.HTTPError) as plain:
+                    urllib.request.urlopen(f"{base}/api/settings", timeout=5)
+                self.assertEqual(plain.exception.code, 401)
+                self.assertIn("www-authenticate", plain.exception.headers)
+
+                request = urllib.request.Request(
+                    f"{base}/api/settings",
+                    headers={"X-Requested-With": "ConviFlowUI"},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as xhr:
+                    urllib.request.urlopen(request, timeout=5)
+                self.assertEqual(xhr.exception.code, 401)
+                self.assertNotIn("www-authenticate", xhr.exception.headers)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+            app.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -323,9 +323,14 @@ def make_handler(app: OperatorApp) -> type[BaseHTTPRequestHandler]:
                 return
             data = json.dumps(payload, separators=(",", ":")).encode()
             self.send_response(status)
-            if status == 401 and parsed.path.startswith("/api"):
-                # Only challenge API paths: a challenge on any other path makes
-                # the browser pop its native sign-in dialog over the UI shell.
+            if (
+                status == 401
+                and parsed.path.startswith("/api")
+                and self.headers.get("X-Requested-With") != "ConviFlowUI"
+            ):
+                # Challenge direct API clients, but not the console's own XHRs:
+                # a challenge on a fetch triggers the browser's native dialog
+                # over the in-page sign-in form.
                 self.send_header("WWW-Authenticate", 'Basic realm="Convi-Flow"')
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))

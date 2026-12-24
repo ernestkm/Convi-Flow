@@ -996,11 +996,12 @@ reduced-motion support. It is a seed console, not the inherited React applicatio
 
 - **Documented.** When both `CONVIFLOW_ADMIN_USER` and
   `CONVIFLOW_ADMIN_PASSWORD` are provided to the operator process, API requests
-  require HTTP Basic Auth; a half-configured pair fails closed. `401` on an API
-  path returns `WWW-Authenticate: Basic realm="Convi-Flow"`. The UI serves its
-  shell so the browser can show the in-page sign-in form instead of a native
-  dialog; credentials are held in `sessionStorage` and sent on subsequent API
-  requests. Sign out clears them.
+  require HTTP Basic Auth; a half-configured pair fails closed. `401` on a
+  direct API request returns `WWW-Authenticate: Basic realm="Convi-Flow"`; the
+  console's own XHRs send `X-Requested-With: ConviFlowUI` and omit the challenge
+  so the browser shows the in-page sign-in form instead of a native dialog.
+  Credentials are held in `sessionStorage` and sent on subsequent API requests.
+  Sign out clears them.
 - **Operational note.** Basic credentials in `sessionStorage` are readable by
   scripts on the loopback origin for the lifetime of that browser tab. Do not
   enable authentication on a shared workstation or expose the operator origin

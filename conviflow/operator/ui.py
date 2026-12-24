@@ -103,6 +103,7 @@ ADMIN_HTML = """<!doctype html>
   <h1>Convi-Flow Admin</h1>
   <span class="sub">Developed By Ernest Manamela · operator console</span>
   <span id="refreshed"></span>
+  <button type="button" id="logout" hidden>Sign out</button>
 </header>
 <main>
 <div class="cards" id="cards"></div>
@@ -112,7 +113,6 @@ ADMIN_HTML = """<!doctype html>
   <label class="field">User<input name="username" autocomplete="username" required></label>
   <label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>
   <button type="submit">Sign in</button>
-  <button type="button" id="logout">Sign out</button>
 </form>
 
 <section>
@@ -221,7 +221,7 @@ const showLogin = () => {
   }
 };
 async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
+  const headers = { 'X-Requested-With': 'ConviFlowUI', ...(options.headers || {}) };
   const auth = storedAuth();
   if (auth) headers.authorization = 'Basic ' + auth;
   const response = await fetch(path, { ...options, headers });
@@ -439,13 +439,16 @@ loginForm.addEventListener('submit', async (event) => {
   sessionStorage.setItem(AUTH_KEY, basicAuth(loginForm.username.value, loginForm.password.value));
   loginForm.reset();
   loginForm.hidden = true;
+  document.getElementById('logout').hidden = false;
   await load();
 });
 document.getElementById('logout').addEventListener('click', () => {
   sessionStorage.removeItem(AUTH_KEY);
+  document.getElementById('logout').hidden = true;
   showLogin();
   notice('Signed out.');
 });
+document.getElementById('logout').hidden = !storedAuth();
 load();
 setInterval(load, 5000);
 </script>
