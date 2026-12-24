@@ -98,6 +98,7 @@ conversation ends.
 | VoiceStudio | `http://127.0.0.1:3900/v1` | Convi-Flow connects to VoiceStudio | `/audio/transcriptions` for STT, `/audio/speech` for TTS, `/models` for availability checks. |
 | Chat LLM | `llm.base_url` | Convi-Flow connects to the provider | Must expose `/chat/completions`. VoiceStudio is not the LLM. |
 | nginx | `443/tcp` (when used) | Clients connect to nginx | Terminates TLS for the optional `wss://` media vhost and serves FusionPBX. |
+| Operator API and Admin UI | `127.0.0.1:8088` (default) | Browser or local client connects to the operator | JSON API plus a single-page Admin UI backed by SQLite. Keep loopback-only; see [Operator console](#operator-console-admin-ui-and-json-api). |
 | `service.host` / `service.port` | `127.0.0.1:8090` in the schema | none | Parsed by the current slice but not used by the media path. Do not expose it. |
 | `outbound_host` / `outbound_port` | `127.0.0.1:8040` in the schema | none | Parsed by the current slice but not used by the media path. Do not expose it. |
 
@@ -112,6 +113,8 @@ Source references for behavior in this guide:
 | Turn-taking, hangup markers, cleanup | `conviflow/conversation.py` |
 | VoiceStudio STT/TTS | `conviflow/providers/voicestudio.py` |
 | Separate chat LLM | `conviflow/providers/llm.py` |
+| Operator stores, API, and Admin UI | `conviflow/operator/` (`agents.py`, `providers.py`, `calls.py`, `api.py`, `ui.py`, `__main__.py`) |
+| Live call recording into the operator store | `conviflow/app.py`, `conviflow/operator/calls.py` (`CallStoreRecorder`) |
 
 ### One test call in sequence
 
@@ -905,6 +908,142 @@ Rollback order (adapt to the approved plan):
 7. Restore configuration files and confirm ownership and modes.
 8. Record what was rolled back and what evidence was retained.
 
+## Operator console (Admin UI and JSON API)
+
+This is the Convi-Flow operator surface in this repository. It is a
+dependency-free console served by `python -m conviflow.operator`, separate from
+the inherited `admin_ui/` tree, which is kept only for attribution and
+historical context.
+
+### Runtime and data stores
+
+- **Documented.** The entry point is `python3 -m conviflow.operator
+  --host 127.0.0.1 --port 8088 --data-dir /var/lib/convi-flow`. Both host
+  defaults are loopback. Binding a non-loopback host is refused unless
+  `CONVIFLOW_ADMIN_USER` and `CONVIFLOW_ADMIN_PASSWORD` are both set.
+- **Observed on the prepared host.** `convi-flow-operator.service` runs on
+  `127.0.0.1:8088` with `--data-dir /var/lib/convi-flow`; `convi-flow.service`
+  runs on `127.0.0.1:8091`. Confirm before relying on it:
+  ```bash
+  systemctl status convi-flow-operator.service convi-flow.service
+  ss -ltnp '( sport = :8088 or sport = :8091 )'
+  curl -sS -H 'Host: 127.0.0.1:8088' http://127.0.0.1:8088/health
+  ```
+- Three SQLite databases live under `--data-dir`: `agents.db`,
+  `providers.db`, and `calls.db` (WAL mode). Provider records store an
+  **environment variable name**, never a secret value. Do not publish or back
+  up these databases without the same protection as call recordings: they
+  contain agent prompts, call metadata, transcripts, and tool-call details.
+- `conviflow/app.py` uses `operator.calls_db` (and optionally
+  `operator.agents_db`) from the main YAML so the media service writes call
+  start/finish, turns, and tool calls into the same `calls.db` the operator API
+  reads. On the prepared host this points at
+  `/var/lib/convi-flow/calls.db`. Keep both processes pointed at the same
+  database path.
+
+### HTTP API
+
+All routes are served under the operator host. State-changing requests require
+`Content-Type: application/json` and a JSON object body; `DELETE` returns `204`
+with an empty body. Requests with a non-loopback `Host` or `Origin` are
+rejected with `403`, and bodies larger than 1 MiB are rejected with `413`.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Liveness check: `{"status":"ok"}`. |
+| `GET /api/settings` | Version, auth enabled/configured flags, and store paths. |
+| `GET`, `POST /api/agents` | List or create agents (slug, name, prompt, greeting, provider, voice, enabled, tools policy). |
+| `GET`, `PATCH`, `DELETE /api/agents/{slug}` | Read, update, or delete one agent. |
+| `GET`, `POST /api/providers` | List or create providers (key, name, kind, base URL, credential env name, enabled, settings). |
+| `GET`, `PATCH`, `DELETE /api/providers/{key}` | Read, update, or delete one provider. |
+| `GET`, `POST /api/calls` | List calls (`limit`, `offset`, `agent`, `outcome`, `search` query parameters) or start a call record with a canonical lowercase UUID. |
+| `GET /api/calls/summary` | Outcome counts; accepts `agent`. |
+| `GET /api/calls/summary/by-agent` | Outcome counts grouped by `agent_slug`. |
+| `GET /api/calls/{uuid}` | One call record, including `tool_calls` and `tool_errors` totals. |
+| `POST /api/calls/{uuid}/finish` | Finalize an active call with an outcome and optional hangup cause. |
+| `GET /api/calls/{uuid}/turns` | Chronological transcript turns (`limit`, `offset`). |
+| `GET /api/calls/{uuid}/tool-calls` | Tool execution records (`limit`, `offset`, `tool`). |
+
+Example read-only checks (no secrets shown):
+
+```bash
+curl -sS -H 'Host: 127.0.0.1:8088' http://127.0.0.1:8088/api/settings
+curl -sS -H 'Host: 127.0.0.1:8088' 'http://127.0.0.1:8088/api/calls?limit=5'
+curl -sS -H 'Host: 127.0.0.1:8088' http://127.0.0.1:8088/api/calls/summary
+```
+
+### Browser Admin UI
+
+`GET /` and `GET /ui` return the single-page console from
+`conviflow/operator/ui.py`. It refreshes every 5 seconds and provides:
+
+- Summary KPI cards and an **By agent** outcome breakdown.
+- **Agents** table with create, edit, and delete forms, including enabled state
+  and a JSON tools policy field.
+- **Providers** table with create, edit, and delete forms; credential fields take
+  environment variable names only.
+- **Recent calls** table with search by UUID or agent, outcome and agent filters,
+  pagination, and a **Tools** column showing total tool calls and an error badge
+  when `tool_errors > 0`.
+- **Call detail** panel with the call record, tool-call table, chronological
+  transcript table, and a Finish form for active calls.
+
+The UI uses a token-based light/dark palette, dense tables, outcome badges,
+labeled form fields, visible focus rings, an `aria-live` notice area, and
+reduced-motion support. It is a seed console, not the inherited React application.
+
+### Authentication
+
+- **Documented.** When both `CONVIFLOW_ADMIN_USER` and
+  `CONVIFLOW_ADMIN_PASSWORD` are provided to the operator process, API requests
+  require HTTP Basic Auth; a half-configured pair fails closed. `401` on an API
+  path returns `WWW-Authenticate: Basic realm="Convi-Flow"`. The UI serves its
+  shell so the browser can show the in-page sign-in form instead of a native
+  dialog; credentials are held in `sessionStorage` and sent on subsequent API
+  requests. Sign out clears them.
+- **Operational note.** Basic credentials in `sessionStorage` are readable by
+  scripts on the loopback origin for the lifetime of that browser tab. Do not
+  enable authentication on a shared workstation or expose the operator origin
+  through a reverse proxy without a separate reviewed design.
+- Provision both values through the approved secret mechanism, never in YAML or
+  this guide. Keep the operator bound to loopback; do not publish `8088` through
+  nginx.
+
+### systemd unit example
+
+`/etc/systemd/system/convi-flow-operator.service` (adapt paths and user to the
+target host):
+
+```ini
+[Unit]
+Description=Convi-Flow operator JSON API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=conviflow
+Group=conviflow
+WorkingDirectory=/opt/convi-flow
+EnvironmentFile=/etc/convi-flow/convi-flow.env
+ExecStart=/opt/convi-flow/.venv/bin/python -m conviflow.operator --host 127.0.0.1 --port 8088 --data-dir /var/lib/convi-flow
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/convi-flow
+
+[Install]
+WantedBy=multi-user.target
+```
+
+If Basic Auth is enabled, add `CONVIFLOW_ADMIN_USER` and
+`CONVIFLOW_ADMIN_PASSWORD` as placeholders only in the root-owned `0600`
+environment file. Verify the operator API before and after any restart with
+`/health` and `/api/calls?limit=1`.
+
 ## End-to-end test procedure
 
 This is a controlled test plan, not a claim that it has been run. Every command
@@ -1061,6 +1200,10 @@ Do **not** record passwords, API keys, Authorization headers, full
 | FusionPBX dialplan does not match | Wrong context, order, regex, or disabled route | `xml_locate`, Dialplan Manager | Correct the condition/order; reload in the approved window. |
 | `reloadxml` does not change routing | FusionPBX cache or database not updated | Generated XML in the GUI | Use the documented FusionPBX cache mechanism; do not edit core files. |
 | `fs_cli` commands affect the wrong switch | Multiple FreeSWITCH instances | `ps`, `ss -ltnp`, `fs_cli -x "version"` | Point `fs_cli` at the intended host/port. |
+| Operator `/health` or `/` returns `403 host not allowed` | Non-loopback `Host` or `Origin` header | Request headers, vhost/proxy config | Access the operator on `127.0.0.1`; do not publish `8088`. |
+| Operator API returns `401 Unauthorized` | Auth enabled and credentials missing, or only one auth variable set | `/api/settings` (`auth_configured`), env name presence only | Sign in through the UI or supply paired Basic Auth; provision both env vars or unset both. |
+| Admin UI shows no calls after a test call | `operator.calls_db` unset or pointing to a different file than the operator `--data-dir` | Main YAML `operator.calls_db`, operator unit `--data-dir`, `calls.db` path | Point both processes at the same `calls.db`; restart the operator after a path change. |
+| Operator write returns `415` or `413` | Missing `application/json` content type or body over 1 MiB | Client request headers and body size | Send JSON with the correct content type; split or reduce oversized payloads. |
 
 ## Common failure modes and limitations
 
@@ -1101,8 +1244,14 @@ Do **not** record passwords, API keys, Authorization headers, full
       password is not in use.
 - [ ] The media listener is bound to loopback. Any public exposure goes through
       a reviewed nginx WSS vhost with Basic Auth or another approved control.
-- [ ] `8090`, `8040`, `8091`, and `8021` are not reachable from untrusted
-      networks.
+- [ ] `8088`, `8090`, `8040`, `8091`, and `8021` are not reachable from
+      untrusted networks; the operator API and Admin UI stay loopback-only.
+- [ ] If operator Basic Auth is enabled, both auth environment variables are
+      provisioned through the approved secret mechanism and the operator
+      browser session is not shared with untrusted users.
+- [ ] Operator SQLite databases under `/var/lib/convi-flow` are protected like
+      call evidence and never committed or published; provider records contain
+      env var names only.
 - [ ] Convi-Flow YAML contains environment variable names only.
 - [ ] Secrets live in a protected environment file (`0600`, root-owned) or a
       secret manager, never in YAML, XML, dialplans, unit files, shell history,

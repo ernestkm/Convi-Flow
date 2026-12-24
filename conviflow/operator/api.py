@@ -119,6 +119,12 @@ class OperatorApp:
         except KeyError as exc:
             return 400, {"error": f"missing field {exc}"}
 
+    def close(self) -> None:
+        """Release all SQLite connections owned by this app."""
+        self.agents.close()
+        self.providers.close()
+        self.calls.close()
+
     def _route(
         self,
         method: str,

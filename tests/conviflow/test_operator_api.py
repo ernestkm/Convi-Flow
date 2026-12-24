@@ -265,6 +265,36 @@ class OperatorAppTests(unittest.TestCase):
     def test_unknown_route_is_404(self) -> None:
         self.assertEqual(make_app().dispatch("GET", "/api/nope")[0], 404)
 
+    def test_create_with_invalid_field_types_returns_400(self) -> None:
+        app = make_app()
+        status, body = post(app, "/api/agents", {"slug": "bad", "name": None, "prompt": "p", "greeting": "g"})
+        self.assertEqual(status, 400)
+        self.assertIn("must not be empty", body["error"])
+        status, body = post(
+            app,
+            "/api/providers",
+            {"key": "bad", "name": "N", "kind": "llm", "base_url": "http://x", "enabled": "no"},
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("boolean", body["error"])
+
+    def test_close_closes_all_store_connections(self) -> None:
+        import contextlib
+        import sqlite3
+
+        app = make_app()
+        with contextlib.ExitStack() as stack:
+            mocks = [
+                stack.enter_context(patch.object(store, "close", wraps=store.close))
+                for store in (app.agents, app.providers, app.calls)
+            ]
+            app.close()
+        for mock in mocks:
+            mock.assert_called_once()
+        for store in (app.agents, app.providers, app.calls):
+            with self.assertRaises(sqlite3.ProgrammingError):
+                store._db.execute("SELECT 1")
+
     def test_auth_required_when_configured(self) -> None:
         app = make_app()
         with patch.dict(

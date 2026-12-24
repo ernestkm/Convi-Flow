@@ -41,6 +41,7 @@ def main() -> None:
         pass
     finally:
         server.server_close()
+        app.close()
 
 
 if __name__ == "__main__":

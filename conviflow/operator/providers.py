@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -77,14 +78,17 @@ class ProviderStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.executescript(_SCHEMA)
-        self._db.commit()
+        with self._lock:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.executescript(_SCHEMA)
+            self._db.commit()
 
     def close(self) -> None:
-        self._db.close()
+        with self._lock:
+            self._db.close()
 
     @staticmethod
     def _row_to_provider(row: sqlite3.Row) -> Provider:
@@ -101,11 +105,15 @@ class ProviderStore:
         )
 
     def get(self, key: str) -> Provider | None:
-        row = self._db.execute("SELECT * FROM providers WHERE key = ?", (key,)).fetchone()
+        with self._lock:
+            row = self._db.execute("SELECT * FROM providers WHERE key = ?", (key,)).fetchone()
         return self._row_to_provider(row) if row else None
 
     def list(self) -> list[Provider]:
-        rows = self._db.execute("SELECT * FROM providers ORDER BY name COLLATE NOCASE, key")
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM providers ORDER BY name COLLATE NOCASE, key"
+            ).fetchall()
         return [self._row_to_provider(row) for row in rows]
 
     def create(
@@ -120,31 +128,37 @@ class ProviderStore:
         settings: dict[str, Any] | None = None,
     ) -> Provider:
         _validate_key(key)
-        if not name.strip() or not kind.strip() or not base_url.strip():
-            raise ConfigError("Provider name, kind and base_url must not be empty")
+        for required, value in (("name", name), ("kind", kind), ("base_url", base_url)):
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError(f"Provider {required} must not be empty")
         if api_key_env is not None:
             validate_env_name(api_key_env)
-        if self.get(key) is not None:
-            raise ConfigError(f"Provider {key!r} already exists")
-        now = _now()
-        self._db.execute(
-            "INSERT INTO providers "
-            "(key, name, kind, base_url, api_key_env, enabled, settings, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                key,
-                name.strip(),
-                kind.strip(),
-                base_url.strip(),
-                api_key_env,
-                int(enabled),
-                json.dumps(settings or {}, sort_keys=True),
-                now,
-                now,
-            ),
-        )
-        self._db.commit()
-        provider = self.get(key)
+        if not isinstance(enabled, bool):
+            raise ConfigError("Provider enabled must be a boolean")
+        if settings is not None and not isinstance(settings, dict):
+            raise ConfigError("Provider settings must be an object")
+        with self._lock:
+            if self.get(key) is not None:
+                raise ConfigError(f"Provider {key!r} already exists")
+            now = _now()
+            self._db.execute(
+                "INSERT INTO providers "
+                "(key, name, kind, base_url, api_key_env, enabled, settings, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    key,
+                    name.strip(),
+                    kind.strip(),
+                    base_url.strip(),
+                    api_key_env,
+                    int(enabled),
+                    json.dumps(settings or {}, sort_keys=True),
+                    now,
+                    now,
+                ),
+            )
+            self._db.commit()
+            provider = self.get(key)
         assert provider is not None
         return provider
 
@@ -152,8 +166,6 @@ class ProviderStore:
         unknown = set(changes) - set(UPDATABLE_FIELDS)
         if unknown:
             raise ConfigError(f"Unknown Provider fields: {', '.join(sorted(unknown))}")
-        if self.get(key) is None:
-            raise ConfigError(f"Provider {key!r} not found")
         for required in ("name", "kind", "base_url"):
             if required in changes:
                 value = changes[required]
@@ -165,30 +177,35 @@ class ProviderStore:
             raise ConfigError("Provider settings must be an object")
         if "api_key_env" in changes and changes["api_key_env"] is not None:
             validate_env_name(changes["api_key_env"])
-        if not changes:
-            return self.get(key)  # type: ignore[return-value]
-        assignments: list[str] = []
-        values: list[Any] = []
-        for field_name, value in changes.items():
-            if field_name == "enabled":
-                value = int(bool(value))
-            elif field_name == "settings":
-                value = json.dumps(value, sort_keys=True)
-            assignments.append(f"{field_name} = ?")
-            values.append(value)
-        assignments.append("updated_at = ?")
-        values.extend([_now(), key])
-        self._db.execute(
-            f"UPDATE providers SET {', '.join(assignments)} WHERE key = ?", values
-        )
-        self._db.commit()
-        provider = self.get(key)
+        with self._lock:
+            if self.get(key) is None:
+                raise ConfigError(f"Provider {key!r} not found")
+            if not changes:
+                provider = self.get(key)
+            else:
+                assignments: list[str] = []
+                values: list[Any] = []
+                for field_name, value in changes.items():
+                    if field_name == "enabled":
+                        value = int(bool(value))
+                    elif field_name == "settings":
+                        value = json.dumps(value, sort_keys=True)
+                    assignments.append(f"{field_name} = ?")
+                    values.append(value)
+                assignments.append("updated_at = ?")
+                values.extend([_now(), key])
+                self._db.execute(
+                    f"UPDATE providers SET {', '.join(assignments)} WHERE key = ?", values
+                )
+                self._db.commit()
+                provider = self.get(key)
         assert provider is not None
         return provider
 
     def delete(self, key: str) -> None:
-        cursor = self._db.execute("DELETE FROM providers WHERE key = ?", (key,))
-        self._db.commit()
+        with self._lock:
+            cursor = self._db.execute("DELETE FROM providers WHERE key = ?", (key,))
+            self._db.commit()
         if cursor.rowcount == 0:
             raise ConfigError(f"Provider {key!r} not found")
 

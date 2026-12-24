@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -71,15 +72,18 @@ class AgentStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA foreign_keys=ON")
-        self._db.executescript(_SCHEMA)
-        self._db.commit()
+        with self._lock:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA foreign_keys=ON")
+            self._db.executescript(_SCHEMA)
+            self._db.commit()
 
     def close(self) -> None:
-        self._db.close()
+        with self._lock:
+            self._db.close()
 
     @staticmethod
     def _row_to_agent(row: sqlite3.Row) -> Agent:
@@ -97,11 +101,13 @@ class AgentStore:
         )
 
     def get(self, slug: str) -> Agent | None:
-        row = self._db.execute("SELECT * FROM agents WHERE slug = ?", (slug,)).fetchone()
+        with self._lock:
+            row = self._db.execute("SELECT * FROM agents WHERE slug = ?", (slug,)).fetchone()
         return self._row_to_agent(row) if row else None
 
     def list(self) -> list[Agent]:
-        rows = self._db.execute("SELECT * FROM agents ORDER BY name COLLATE NOCASE, slug")
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM agents ORDER BY name COLLATE NOCASE, slug").fetchall()
         return [self._row_to_agent(row) for row in rows]
 
     def create(
@@ -117,31 +123,39 @@ class AgentStore:
         tools_policy: dict[str, Any] | None = None,
     ) -> Agent:
         validate_slug(slug)
-        if not name.strip() or not prompt.strip() or not greeting.strip():
-            raise ConfigError("Agent name, prompt and greeting must not be empty")
-        if self.get(slug) is not None:
-            raise ConfigError(f"Agent {slug!r} already exists")
+        for required, value in (("name", name), ("prompt", prompt), ("greeting", greeting)):
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError(f"Agent {required} must not be empty")
+        if not isinstance(provider, str) or not provider.strip():
+            raise ConfigError("Agent provider must not be empty")
+        if not isinstance(enabled, bool):
+            raise ConfigError("Agent enabled must be a boolean")
+        if voice is not None and not isinstance(voice, str):
+            raise ConfigError("Agent voice must be a string or null")
         policy = validate_tools_policy(tools_policy)
-        now = _now()
-        self._db.execute(
-            "INSERT INTO agents "
-            "(slug, name, prompt, greeting, provider, voice, enabled, tools_policy, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                slug,
-                name.strip(),
-                prompt,
-                greeting,
-                provider,
-                voice,
-                int(enabled),
-                json.dumps(policy, sort_keys=True),
-                now,
-                now,
-            ),
-        )
-        self._db.commit()
-        agent = self.get(slug)
+        with self._lock:
+            if self.get(slug) is not None:
+                raise ConfigError(f"Agent {slug!r} already exists")
+            now = _now()
+            self._db.execute(
+                "INSERT INTO agents "
+                "(slug, name, prompt, greeting, provider, voice, enabled, tools_policy, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    slug,
+                    name.strip(),
+                    prompt,
+                    greeting,
+                    provider,
+                    voice,
+                    int(enabled),
+                    json.dumps(policy, sort_keys=True),
+                    now,
+                    now,
+                ),
+            )
+            self._db.commit()
+            agent = self.get(slug)
         assert agent is not None
         return agent
 
@@ -149,8 +163,6 @@ class AgentStore:
         unknown = set(changes) - set(UPDATABLE_FIELDS)
         if unknown:
             raise ConfigError(f"Unknown Agent fields: {', '.join(sorted(unknown))}")
-        if self.get(slug) is None:
-            raise ConfigError(f"Agent {slug!r} not found")
         for required in ("name", "prompt", "greeting"):
             if required in changes:
                 value = changes[required]
@@ -166,31 +178,36 @@ class AgentStore:
             value = changes["voice"]
             if value is not None and not isinstance(value, str):
                 raise ConfigError("Agent voice must be a string or null")
-        if not changes:
-            return self.get(slug)  # type: ignore[return-value]
-        assignments: list[str] = []
-        values: list[Any] = []
-        for key, value in changes.items():
-            if key == "enabled":
-                value = int(bool(value))
-            elif key == "tools_policy":
-                value = json.dumps(validate_tools_policy(value), sort_keys=True)
-            assignments.append(f"{key} = ?")
-            values.append(value)
-        assignments.append("updated_at = ?")
-        values.append(_now())
-        values.append(slug)
-        self._db.execute(
-            f"UPDATE agents SET {', '.join(assignments)} WHERE slug = ?", values
-        )
-        self._db.commit()
-        agent = self.get(slug)
+        with self._lock:
+            if self.get(slug) is None:
+                raise ConfigError(f"Agent {slug!r} not found")
+            if not changes:
+                agent = self.get(slug)
+            else:
+                assignments: list[str] = []
+                values: list[Any] = []
+                for key, value in changes.items():
+                    if key == "enabled":
+                        value = int(bool(value))
+                    elif key == "tools_policy":
+                        value = json.dumps(validate_tools_policy(value), sort_keys=True)
+                    assignments.append(f"{key} = ?")
+                    values.append(value)
+                assignments.append("updated_at = ?")
+                values.append(_now())
+                values.append(slug)
+                self._db.execute(
+                    f"UPDATE agents SET {', '.join(assignments)} WHERE slug = ?", values
+                )
+                self._db.commit()
+                agent = self.get(slug)
         assert agent is not None
         return agent
 
     def delete(self, slug: str) -> None:
-        cursor = self._db.execute("DELETE FROM agents WHERE slug = ?", (slug,))
-        self._db.commit()
+        with self._lock:
+            cursor = self._db.execute("DELETE FROM agents WHERE slug = ?", (slug,))
+            self._db.commit()
         if cursor.rowcount == 0:
             raise ConfigError(f"Agent {slug!r} not found")
 

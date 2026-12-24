@@ -79,6 +79,22 @@ class AgentStoreTests(unittest.TestCase):
             store.update("a", enabled="false")
         self.assertEqual(store.get("a").name, "A")  # type: ignore[union-attr]
 
+    def test_create_rejects_wrong_types_instead_of_crashing(self) -> None:
+        store = make_store()
+        for field_name in ("name", "prompt", "greeting"):
+            with self.subTest(field=field_name):
+                fields = {"name": "N", "prompt": "p", "greeting": "g"}
+                fields[field_name] = None
+                with self.assertRaisesRegex(ConfigError, "must not be empty"):
+                    store.create(slug="typed", **fields)
+        with self.assertRaisesRegex(ConfigError, "provider"):
+            store.create(slug="typed", name="N", prompt="p", greeting="g", provider="")
+        with self.assertRaisesRegex(ConfigError, "enabled"):
+            store.create(slug="typed", name="N", prompt="p", greeting="g", enabled="false")
+        with self.assertRaisesRegex(ConfigError, "voice"):
+            store.create(slug="typed", name="N", prompt="p", greeting="g", voice=123)
+        self.assertEqual(store.list(), [])
+
     def test_missing_agent_operations(self) -> None:
         store = make_store()
         with self.assertRaisesRegex(ConfigError, "not found"):

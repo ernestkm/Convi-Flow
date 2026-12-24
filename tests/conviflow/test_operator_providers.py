@@ -76,6 +76,20 @@ class ProviderStoreTests(unittest.TestCase):
             store.update("llm", api_key_env=123)
         self.assertEqual(store.get("llm").name, "LLM")  # type: ignore[union-attr]
 
+    def test_create_rejects_wrong_types_instead_of_crashing(self) -> None:
+        store = make_store()
+        for field_name in ("name", "kind", "base_url"):
+            with self.subTest(field=field_name):
+                fields = {"name": "N", "kind": "llm", "base_url": "http://x"}
+                fields[field_name] = None
+                with self.assertRaisesRegex(ConfigError, "must not be empty"):
+                    store.create(key="typed", **fields)
+        with self.assertRaisesRegex(ConfigError, "enabled"):
+            store.create(key="typed", name="N", kind="llm", base_url="http://x", enabled="no")
+        with self.assertRaisesRegex(ConfigError, "settings"):
+            store.create(key="typed", name="N", kind="llm", base_url="http://x", settings=["x"])
+        self.assertEqual(store.list(), [])
+
     def test_settings_round_trip_and_persistence(self) -> None:
         store = make_store()
         store.create(
