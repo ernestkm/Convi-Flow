@@ -166,7 +166,7 @@ ADMIN_HTML = """<!doctype html>
   </select>
   <select id="agent-filter" aria-label="Filter by agent"><option value="">All agents</option></select>
 </div>
-<div class="table-wrap"><table><thead><tr><th>Started</th><th>Agent</th><th>Direction</th><th>Outcome</th><th>Duration</th><th></th></tr></thead><tbody id="calls"></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Started</th><th>Agent</th><th>Direction</th><th>Outcome</th><th>Duration</th><th>Tools</th><th></th></tr></thead><tbody id="calls"></tbody></table></div>
 <div class="pager">
   <button type="button" id="calls-prev">Prev</button>
   <span id="calls-page"></span>
@@ -241,8 +241,8 @@ function renderCalls() {
     .filter((c) => (!filter || c.outcome === filter) && (!agent || c.agent_slug === agent))
     .filter((c) => !term || c.call_uuid.toLowerCase().includes(term) || c.agent_slug.toLowerCase().includes(term));
   document.getElementById('calls').innerHTML = rows.length ? rows
-    .map((c) => `<tr><td>${esc(c.started_at)}</td><td>${esc(c.agent_slug)}</td><td>${esc(c.direction)}</td><td><span class="badge ${esc(c.outcome)}">${esc(c.outcome)}</span></td><td>${Math.round(c.duration_sec)}s</td><td><button data-call-detail="${esc(c.call_uuid)}">Details</button></td></tr>`)
-    .join('') : '<tr><td class="empty" colspan="6">No calls match the filters.</td></tr>';
+    .map((c) => `<tr><td>${esc(c.started_at)}</td><td>${esc(c.agent_slug)}</td><td>${esc(c.direction)}</td><td><span class="badge ${esc(c.outcome)}">${esc(c.outcome)}</span></td><td>${Math.round(c.duration_sec)}s</td><td>${esc(c.tool_calls)}${c.tool_errors ? ` <span class="badge failed" title="${esc(c.tool_errors)} failed">${esc(c.tool_errors)} err</span>` : ''}</td><td><button data-call-detail="${esc(c.call_uuid)}">Details</button></td></tr>`)
+    .join('') : '<tr><td class="empty" colspan="7">No calls match the filters.</td></tr>';
 }
 async function load() {
   try {

@@ -210,6 +210,27 @@ class CallStoreTests(unittest.TestCase):
         self.assertEqual([record.status for record in records], ["error", "ok"])
         self.assertTrue(all(record.agent_slug == "reception" for record in records))
 
+    def test_call_records_include_per_call_tool_totals(self) -> None:
+        store = make_store()
+        store.start(CALL_A, agent_slug="reception")
+        store.start(CALL_B, agent_slug="sales")
+        store.record_tool_call(CALL_A, agent_slug="reception", tool="transfer", status="ok")
+        store.record_tool_call(CALL_A, agent_slug="reception", tool="voicemail", status="error")
+        store.record_tool_call(CALL_B, agent_slug="sales", tool="lookup", status="ok")
+        record_a = store.get(CALL_A)
+        record_b = store.get(CALL_B)
+        assert record_a is not None and record_b is not None
+        self.assertEqual((record_a.tool_calls, record_a.tool_errors), (2, 1))
+        self.assertEqual((record_b.tool_calls, record_b.tool_errors), (1, 0))
+        listed = {call.call_uuid: (call.tool_calls, call.tool_errors) for call in store.list()}
+        self.assertEqual(listed, {CALL_A: (2, 1), CALL_B: (1, 0)})
+        self.assertEqual(
+            [(call.tool_calls, call.tool_errors) for call in store.list(agent_slug="sales")],
+            [(1, 0)],
+        )
+        finished = store.finish(CALL_A, outcome="completed")
+        self.assertEqual((finished.tool_calls, finished.tool_errors), (2, 1))
+
     def test_persistence_across_reopen(self) -> None:
         store = make_store()
         store.start(CALL_A, agent_slug="reception", metadata={"caller": "1001"})

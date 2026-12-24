@@ -62,6 +62,19 @@ CREATE TABLE IF NOT EXISTS call_turns (
 CREATE INDEX IF NOT EXISTS call_turns_call ON call_turns (call_uuid, id);
 """
 
+_CALL_SELECT = """
+SELECT calls.*,
+       COALESCE(tools.tool_calls, 0) AS tool_calls,
+       COALESCE(tools.tool_errors, 0) AS tool_errors
+FROM calls
+LEFT JOIN (
+    SELECT call_uuid,
+           COUNT(*) AS tool_calls,
+           SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS tool_errors
+    FROM tool_calls GROUP BY call_uuid
+) AS tools ON tools.call_uuid = calls.call_uuid
+"""
+
 
 @dataclass(frozen=True)
 class CallRecord:
@@ -74,6 +87,8 @@ class CallRecord:
     duration_sec: float = 0.0
     hangup_cause: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    tool_calls: int = 0
+    tool_errors: int = 0
 
 
 @dataclass(frozen=True)
@@ -149,12 +164,16 @@ class CallStore:
             duration_sec=row["duration_sec"],
             hangup_cause=row["hangup_cause"],
             metadata=json.loads(row["metadata"]),
+            tool_calls=row["tool_calls"],
+            tool_errors=row["tool_errors"],
         )
 
     def get(self, call_uuid: str) -> CallRecord | None:
         call_uuid = _canonical_uuid(call_uuid)
         with self._lock:
-            row = self._db.execute("SELECT * FROM calls WHERE call_uuid = ?", (call_uuid,)).fetchone()
+            row = self._db.execute(
+                _CALL_SELECT + "WHERE calls.call_uuid = ?", (call_uuid,)
+            ).fetchone()
         return self._row_to_record(row) if row else None
 
     def start(
@@ -235,13 +254,13 @@ class CallStore:
         with self._lock:
             if agent_slug:
                 rows = self._db.execute(
-                    "SELECT * FROM calls WHERE agent_slug = ? "
-                    "ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
+                    _CALL_SELECT + "WHERE calls.agent_slug = ? "
+                    "ORDER BY calls.started_at DESC, calls.call_uuid LIMIT ? OFFSET ?",
                     (agent_slug, limit, offset),
                 ).fetchall()
             else:
                 rows = self._db.execute(
-                    "SELECT * FROM calls ORDER BY started_at DESC, call_uuid LIMIT ? OFFSET ?",
+                    _CALL_SELECT + "ORDER BY calls.started_at DESC, calls.call_uuid LIMIT ? OFFSET ?",
                     (limit, offset),
                 ).fetchall()
         return [self._row_to_record(row) for row in rows]

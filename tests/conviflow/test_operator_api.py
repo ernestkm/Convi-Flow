@@ -161,6 +161,26 @@ class OperatorAppTests(unittest.TestCase):
         self.assertIn('id="call-tool-calls"', ADMIN_HTML)
         self.assertIn('id="call-turns"', ADMIN_HTML)
         self.assertIn('id="agent-summary"', ADMIN_HTML)
+        self.assertIn("<th>Tools</th>", ADMIN_HTML)
+        self.assertIn("c.tool_calls", ADMIN_HTML)
+        self.assertIn("c.tool_errors", ADMIN_HTML)
+
+    def test_calls_expose_per_call_tool_totals(self) -> None:
+        app = make_app()
+        status, created = post(app, "/api/calls", {"call_uuid": CALL_UUID, "agent_slug": "reception"})
+        self.assertEqual(status, 201)
+        self.assertEqual((created["tool_calls"], created["tool_errors"]), (0, 0))
+        app.calls.record_tool_call(CALL_UUID, agent_slug="reception", tool="transfer", status="ok")
+        app.calls.record_tool_call(CALL_UUID, agent_slug="reception", tool="voicemail", status="error")
+        status, listed = app.dispatch("GET", "/api/calls")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            (listed["calls"][0]["tool_calls"], listed["calls"][0]["tool_errors"]), (2, 1)
+        )
+        status, detail = app.dispatch("GET", f"/api/calls/{CALL_UUID}")
+        self.assertEqual((status, detail["tool_calls"], detail["tool_errors"]), (200, 2, 1))
+        status, finished = post(app, f"/api/calls/{CALL_UUID}/finish", {"outcome": "completed"})
+        self.assertEqual((status, finished["tool_calls"], finished["tool_errors"]), (200, 2, 1))
 
     def test_call_tool_calls_listing(self) -> None:
         app = make_app()
